@@ -2,9 +2,9 @@
 <p align="center">Core of movie player for E2 based on the libeplayer using the ffmpeg solution</p>
 
 <p align="center">
-  <a href="https://github.com/skyjet18/exteplayer3"><img alt="Repository size" src="https://img.shields.io/github/repo-size/skyjet18/exteplayer3.svg"></a>
-  <a href="https://visitorbadge.io/status?path=https://github.com/skyjet18/exteplayer3"><img alt="Views" src="https://api.visitorbadge.io/api/visitors?path=https://github.com/skyjet18/exteplayer3&label=Views&countColor=blue&style=flat"></a>
-  <a href="https://visitorbadge.io/status?path=https://github.com/skyjet18/exteplayer3"><img alt="Visitors today" src="https://api.visitorbadge.io/api/daily?path=https://github.com/skyjet18/exteplayer3&label=Visitors%20Today&countColor=blue&style=flat"></a>
+  <a href="https://github.com/oe-alliance/exteplayer3"><img alt="Repository size" src="https://img.shields.io/github/repo-size/oe-alliance/exteplayer3.svg"></a>
+  <a href="https://visitorbadge.io/status?path=https://github.com/oe-alliance/exteplayer3"><img alt="Views" src="https://api.visitorbadge.io/api/visitors?path=https://github.com/oe-alliance/exteplayer3&label=Views&countColor=blue&style=flat"></a>
+  <a href="https://visitorbadge.io/status?path=https://github.com/oe-alliance/exteplayer3"><img alt="Visitors today" src="https://api.visitorbadge.io/api/daily?path=https://github.com/oe-alliance/exteplayer3&label=Visitors%20Today&countColor=blue&style=flat"></a>
 </p>
 
 <div align="center">
@@ -12,53 +12,40 @@
   <tr>
     <td><b>🏗️ Build</b></td>
     <td>
-      <a href="https://github.com/skyjet18/exteplayer3/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/skyjet18/exteplayer3/actions/workflows/tests.yml/badge.svg"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/actions/workflows/static-analysis.yml"><img alt="Static analysis" src="https://github.com/skyjet18/exteplayer3/actions/workflows/static-analysis.yml/badge.svg"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/actions/workflows/sonarcloud.yml"><img alt="SonarCloud" src="https://github.com/skyjet18/exteplayer3/actions/workflows/sonarcloud.yml/badge.svg"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/actions/workflows/ipk-release.yml"><img alt="ipk release" src="https://github.com/skyjet18/exteplayer3/actions/workflows/ipk-release.yml/badge.svg"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/actions/workflows/build.yml"><img alt="Build" src="https://github.com/oe-alliance/exteplayer3/actions/workflows/build.yml/badge.svg"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/actions/workflows/oea-autotools.yml"><img alt="Autotools build" src="https://github.com/oe-alliance/exteplayer3/actions/workflows/oea-autotools.yml/badge.svg"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/oe-alliance/exteplayer3/actions/workflows/tests.yml/badge.svg"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/actions/workflows/static-analysis.yml"><img alt="Static analysis" src="https://github.com/oe-alliance/exteplayer3/actions/workflows/static-analysis.yml/badge.svg"></a>
     </td>
   </tr>
   <tr>
     <td><b>🔍 Code quality</b></td>
     <td>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Quality Gate" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=alert_status"></a>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Reliability" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=reliability_rating"></a>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Security" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=security_rating"></a>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Maintainability" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=sqale_rating"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Quality Gate" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=alert_status"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Reliability" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=reliability_rating"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Security" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=security_rating"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Maintainability" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=sqale_rating"></a>
       <br>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Bugs" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=bugs"></a>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Vulnerabilities" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=vulnerabilities"></a>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Code smells" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=code_smells"></a>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Duplicated lines" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=duplicated_lines_density"></a>
-      <a href="https://sonarcloud.io/summary/new_code?id=skyjet18_exteplayer3"><img alt="Lines of code" src="https://sonarcloud.io/api/project_badges/measure?project=skyjet18_exteplayer3&metric=ncloc"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Bugs" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=bugs"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Vulnerabilities" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=vulnerabilities"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Code smells" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=code_smells"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Duplicated lines" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=duplicated_lines_density"></a>
+      <a href="https://sonarcloud.io/summary/new_code?id=oe-alliance_exteplayer3"><img alt="Lines of code" src="https://sonarcloud.io/api/project_badges/measure?project=oe-alliance_exteplayer3&metric=ncloc"></a>
     </td>
   </tr>
   <tr>
     <td><b>📦 Releases</b></td>
     <td>
-      <a href="https://github.com/skyjet18/exteplayer3/tags"><img alt="Latest version" src="https://img.shields.io/github/v/tag/skyjet18/exteplayer3?filter=v*&label=Latest%20version&color=darkviolet"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/releases/latest"><img alt="Release date" src="https://img.shields.io/github/release-date/skyjet18/exteplayer3?label=From&color=darkviolet"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/skyjet18/exteplayer3/total.svg?label=Downloads"></a>
-      <a href="https://github.com/skyjet18/FFmpeg"><img alt="FFmpeg" src="https://img.shields.io/badge/FFmpeg-6.1%20%7C%209.0-darkgreen.svg"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/tags"><img alt="Latest version" src="https://img.shields.io/github/v/tag/oe-alliance/exteplayer3?filter=v*&label=Latest%20version&color=darkviolet"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/releases/latest"><img alt="Release date" src="https://img.shields.io/github/release-date/oe-alliance/exteplayer3?label=From&color=darkviolet"></a>
     </td>
   </tr>
   <tr>
     <td><b>📈 Activity</b></td>
     <td>
-      <a href="https://github.com/skyjet18/exteplayer3/commits"><img alt="Last commit" src="https://img.shields.io/github/last-commit/skyjet18/exteplayer3"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/commits"><img alt="Commits per year" src="https://img.shields.io/github/commit-activity/y/skyjet18/exteplayer3.svg?label=commits%2Fyear"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/commits"><img alt="Commits per month" src="https://img.shields.io/github/commit-activity/m/skyjet18/exteplayer3.svg?label=commits%2Fmonth"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/commits"><img alt="Commits per week" src="https://img.shields.io/github/commit-activity/w/skyjet18/exteplayer3.svg?label=commits%2Fweek"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/graphs/contributors"><img alt="Contributors" src="https://img.shields.io/github/contributors/skyjet18/exteplayer3?style=flat"></a>
-    </td>
-  </tr>
-  <tr>
-    <td><b>🤝 Community</b></td>
-    <td>
-      <a href="https://github.com/skyjet18/exteplayer3/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/skyjet18/exteplayer3?style=flat"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/forks"><img alt="Forks" src="https://img.shields.io/github/forks/skyjet18/exteplayer3?style=flat"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/issues"><img alt="Issues" src="https://img.shields.io/github/issues/skyjet18/exteplayer3?color=blue&style=flat"></a>
-      <a href="https://github.com/skyjet18/exteplayer3/pulls"><img alt="Pull requests welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/commits"><img alt="Last commit" src="https://img.shields.io/github/last-commit/oe-alliance/exteplayer3"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/commits"><img alt="Commits per year" src="https://img.shields.io/github/commit-activity/y/oe-alliance/exteplayer3.svg?label=commits%2Fyear"></a>
+      <a href="https://github.com/oe-alliance/exteplayer3/graphs/contributors"><img alt="Contributors" src="https://img.shields.io/github/contributors/oe-alliance/exteplayer3?style=flat"></a>
     </td>
   </tr>
   <tr>
@@ -66,12 +53,31 @@
     <td>
       <a href="#-license"><img alt="License GPL-2.0-or-later" src="https://img.shields.io/badge/License-GPL--2.0--or--later-blue.svg"></a>
       <img alt="Platform Enigma2" src="https://img.shields.io/badge/Platform-Enigma2-orange.svg">
-      <img alt="Top language" src="https://img.shields.io/github/languages/top/skyjet18/exteplayer3?style=flat">
-      <img alt="Architectures" src="https://img.shields.io/badge/arch-ARMv7%20%7C%20MIPS%20%7C%20AArch64%20%7C%20SH4-lightgrey.svg">
+      <a href="https://github.com/skyjet18/FFmpeg"><img alt="FFmpeg" src="https://img.shields.io/badge/FFmpeg-6.1%20%7C%209.0-darkgreen.svg"></a>
+      <img alt="Architectures" src="https://img.shields.io/badge/arch-ARMv7%20%7C%20MIPS%20%7C%20AArch64-lightgrey.svg">
     </td>
   </tr>
 </table>
 </div>
+
+> **OE-Alliance tree.** This is the exteplayer3 of the OE-Alliance images. It
+> follows [skyjet18/exteplayer3](https://github.com/skyjet18/exteplayer3) by
+> merging its master with the full history (version 188); player fixes and
+> features go there first. Differences in this tree:
+> - built by the oe-alliance-core recipe with autotools (`autogen.sh`,
+>   `configure`, `make`, see [Autotools build](#autotools-build-oe-alliance-tree)),
+>   against FFmpeg only;
+> - no ipk release workflow and no prebuilt packages (the feeds ship the
+>   player), no SonarCloud workflow (the project `oe-alliance_exteplayer3` is
+>   analysed by SonarCloud's automatic analysis);
+> - a new version in `include/version.h` on master gets the tag `v<version>`
+>   and a release with the commits since the previous tag, without packages
+>   (`tag_release.yml`, as in ServiceApp).
+>
+> The player code itself has no OE-A specific changes.
+>
+> The rest of this file is the documentation of skyjet18/exteplayer3; PR
+> numbers (#…) refer to that repository.
 
 # Documentation
 
@@ -112,7 +118,9 @@
 - DASH start audio track: the DASH demuxer exports every audio representation
   as a track of its own, in manifest order. Without `-t` the player no longer
   starts with the first one but with the best one of the same language as the
-  first (the language stays the choice of the front end), close to
+  first (the language stays the choice of the front end; a code of the
+  ISO 639-2 local-use range written as `q` + two-letter code, such as `qde`
+  for a German Dolby track, counts as that code), close to
   `av_find_best_stream()`: first the disposition (not hearing/visually
   impaired, then default), then a track the decoder of the box takes over one
   decoded to PCM or transcoded by the player (software decoding/transcoding
@@ -338,7 +346,8 @@ are unchanged; `e` remains the codec ID that selects the writer. The
 `a_s`/`s_s` switch results are unchanged.
 
 `d` is derived from codec ID and profile: `DTS`, `DTS-ES`, `DTS 96/24`,
-`DTS Express`, `DTS-HD HRA`, `DTS-HD MA`, `DTS:X`, `DTS:X IMAX`,
+`DTS Express`, `DTS-HD HRA`, `DTS-HD MA`, `DTS-HD MA + DTS:X`,
+`DTS-HD MA + DTS:X IMAX` (the names of eServiceMP3),
 `Dolby Digital`, `Dolby Digital +`, `Dolby Atmos`, `Dolby TrueHD`, `MLP`,
 `AAC`, `AAC-LC`, `HE-AAC`, `HE-AAC v2`, `AAC-LD`, `AAC-ELD`, `xHE-AAC`, `MP2`,
 `MP3`, `FLAC`, `Opus`, `Vorbis`, `PCM`, `LPCM` and similar names; codecs
@@ -354,7 +363,15 @@ selected track they follow changes of the codec parameters during playback,
 such as an HLS variant with other audio.
 
 Two values follow the selected audio track during playback. When that track
-is decoded in software, `c` is the channel count of the decoded frames. For
+is decoded in software, `c` is the channel count of the decoded frames. When
+it is passed on to the receiver (not transcoded), `c` comes from the frame
+headers of AC-3, E-AC-3 and ADTS AAC, as eServiceMP3 counts it, once three
+packets in a row give the same count: AC-3 `acmod` + `lfeon`; E-AC-3 the
+independent substream 0 (or the AC-3 core in front of it) with the speaker
+locations of the `chanmap` of a dependent substream, so 7.1 (5.1 plus
+Lrs/Rrs) is `8`; ADTS the `channel_configuration` (`7` is 8 channels, `0`,
+a program config element, is not counted). So a change such as 5.1
+programme audio and 2.0 commercials shows in `c`. For
 E-AC-3, `d` becomes `Dolby Atmos` after three packets signalling JOC in the
 syncframe header and returns to `Dolby Digital +` after 48 consecutive
 packets without it; only headers of packets that are played anyway are
@@ -594,6 +611,22 @@ custom IO and other protocols have no limit. It applies separately to:
   it is the duration of the whole call.
 - Each `av_read_frame()` during playback: duration of the call. The clock
   restarts while paused; time spent writing to the decoders is outside it.
+
+An HTTP(S) open that fails the way a CDN edge in trouble does is tried
+again: a 5xx answer (`AVERROR_HTTP_SERVER_ERROR`), an error page under a
+success status (the probe finds no media: `AVERROR_INVALIDDATA`), a
+connection reset (`ECONNRESET`) or closed before the answer (`AVERROR_EOF`),
+`ETIMEDOUT` or `EAGAIN`. At most three
+attempts in all, after a pause of 0.5 s and then 1 s, with a new format
+context and the same options; no new attempt once the first one started
+more than `-T` (at least 10 s) ago, nor after the stall limit has ended an
+attempt. `q` during an attempt or a pause ends the open at once. Other
+errors (404, 403 ...) and other protocols get one attempt as before. Only the
+error of the last attempt is sent as `FF_ERROR`; with `-L FFMPEG_SILENT:0`
+each retry is logged (`open failed <err> (attempt 1 of 3), trying again`),
+and with `-L FFMPEG_DEBUG_LEVEL:10` an open ended by the interrupt callback
+logs why, once at the end of the open
+(`open interrupted: abortRequested=<0|1> dieNow=<0|1>`).
 
 A stalled open fails like any other open:
 `{"FF_ERROR":{"msg":"Connection timed out","code":-110}}`, a negative
@@ -1000,8 +1033,7 @@ source preprocesses to the same code as before.
 | Container/playback | `f<speed>`/`b<speed>` wind forwards and backwards on keyframes, `{"PLAYBACK_TRICK_END":{"dir":1}}` (`-1` backwards) when there is no keyframe beyond the last one; audio after a seek starts with the first video keyframe. |
 
 `exteplayer3_git.bb` builds it for `MACHINE` `dreamone` and `dreamtwo` (the
-define and `output/dream_video.c`), and so do the `aarch64` packages of the
-ipk release workflow.
+define and `output/dream_video.c`).
 
 In this tree the build is only compiled and linked: `tests/run.sh` builds it
 on the host, the receiver behavior was tested in the OE-Alliance tree only.
@@ -1238,35 +1270,51 @@ behavior.
 On these two models the first E-AC-3 start through the playpump stays silent
 when the receiver passes DD+ on as a bitstream, while an audio switch made
 afterwards gives sound. The non-SH4 DVB backend therefore follows that start
-once by what an audio switch does, without changing the track: 100 ms after
-the first DD+ packet, the command loop seeks the input by 0 s where a switch
-would (with `isSeeking` set) and restarts the audio decoder (`OUTPUT_SWITCH`).
-It is armed only at the first audio start of the process, for the E-AC-3
-bitstream writer (software-decoded DD+ uses the PCM writer), outside DASH,
-on a VU+ whose `/proc/stb/info/vumodel` is `ultimo4k` or `duo4kse` and whose
-`/proc/stb/audio/ac3` is `passthrough`. Everywhere else nothing changes: the
-command loop keeps its 1 s idle wait. While the restart is due it polls every
-20 ms; a first DD+ packet later than 5 s gets its restart with the next 1 s
-poll. An audio switch or stop before that point cancels it; a loop restart of
-the file does not arm it again.
+once by the restart an audio switch does, without changing the track: once
+the first DD+ packet is written and 100 ms after the audio start, the command
+loop restarts the audio decoder (`OUTPUT_SWITCH`) and
+then seeks by 0 s, which feeds the audio again. The decoder is restarted in
+any case: right after the start a file has no decoder position yet and that
+seek can be refused. It is armed at every audio start (a loop restart of the
+file and DASH included), for the E-AC-3 bitstream writer (software-decoded
+DD+ uses the PCM writer), on a VU+ whose `/proc/stb/info/vumodel` starts with
+`ultimo4k` or `duo4kse` and whose `/proc/stb/audio/ac3` starts with
+`passthrough`. Everywhere else nothing changes: the command loop keeps its
+1 s idle wait. While the restart is armed it polls every 20 ms, until the
+first DD+ packet has come. An audio switch or stop before that point cancels
+it. This is the code of OpenBH, taken over as it is, which has it running on
+these two models.
 
 `EP3_EAC3_RESTART=1` arms it on any receiver and `EP3_EAC3_RESTART=0` never;
 only these exact values are honored, anything else keeps the model and mode
-test. Known limitation: a seek sent within about 100 ms after the first DD+
-packet can be overtaken by the restart's own 0 s seek and lose its target.
+test. Known limitation: a seek sent within about 100 ms after the audio start
+can be overtaken by the restart's own 0 s seek and lose its target.
 `-L LINUXDVB_DEBUG_LEVEL:10 -L LINUXDVB_SILENT:0` logs
 `DD+ passthrough start, audio restart armed`.
 
-Under the same conditions (model and mode, or `EP3_EAC3_RESTART=1`, outside
-DASH), setting the DD+ bypass mode again while the decoder runs DD+
+Under the same conditions (model and mode, or `EP3_EAC3_RESTART=1`, DASH
+included), setting the DD+ bypass mode again while the decoder runs DD+
 passthrough silences the HDMI output. So once an audio switch (the restart
 above included) has started the decoder in DD+ bypass mode, a later switch to
 another track written as E-AC-3 (native E-AC-3, or DTS/TrueHD transcoded with
 `-E`, `--dts-eac3`, `--truehd-eac3`) does not stop the decoder or set the
-mode again: only its buffer is cleared, a paused decoder stays paused, and the
-debug log shows `DD+ -> DD+ switch, decoder kept running`. A switch to any
+mode again: only its buffer is cleared (DASH: and the audio writer reset), a
+paused decoder stays paused, and the
+debug log shows `DD+ -> DD+ switch: flush only, decoder kept running`. A switch to any
 other codec, and the first switch after an audio start or stop, still restart
 the decoder in full.
+
+### Seek with AC-3, E-AC-3 or DTS
+
+With a codec the receiver can pass on as a bitstream, clearing the audio
+buffer alone after a backward seek leaves the Broadcom decoder out of step in
+passthrough mode: `[AUD]: cpfa err` / `!!! audio poll error` every 5 s in the
+kernel log, and some seconds later the picture position jumps back by several
+seconds (Vu+ Uno 4K SE, YouTube 5.1 with separate audio, a pause after the seek
+makes it worse). So the clear of a seek restarts a running AC-3, E-AC-3 or DTS
+decoder the way an audio switch does (stop, bypass mode, play) on every model;
+`-L LINUXDVB_DEBUG_LEVEL:10` logs `clear: audio decoder restarted`.
+`EP3_CLEAR_RESTART=0` in the environment keeps the clear alone.
 
 ---
 
@@ -1580,8 +1628,8 @@ stdout and ends the player with exit code 1.
 
 ## ⌨️ stdin commands
 
-One command per line. While the input opens, only `q` (exit code 11) and `dk`
-are read. A thread of its own reads stdin in whole lines of up to 16 kB
+One command per line. While the input opens, only `q` (exit code 11), `dk`
+and `BR` are read. A thread of its own reads stdin in whole lines of up to 16 kB
 (longer ones are dropped) and takes `dk` lines at once, also while a seek,
 track switch or list waits for the reading thread.
 
@@ -1605,6 +1653,7 @@ track switch or list waits for the reading thread.
 | `s<id>`, `si<index>`, `s-1` | switch subtitles, `-1` off | `{"s_s":{"id":...,"sts":...}}` |
 | `vl`, `vc` | video track list, current video track | `v_l`, `v_c` |
 | `cl` | chapters | `c_l` |
+| `BR` | byte counters for a live bit rate: the compressed bytes the demuxer has read so far for the selected video and audio track (whichever track was selected at the time, for the whole process; a track switch or a seek does not reset them). 32 bit, they wrap at 4 GiB: take the difference of two readings modulo 2^32. `-1` while the stream has had no such track, so also during the open. Only `BR` itself (upper case, nothing after it) | `{"BR":{"v":<bytes>,"a":<bytes>}}` |
 | `dk <kid>:<key>`, `dk <kid>:-` | CENC key of a KID, or none; several pairs per line, also keys that were not asked for | `{"DRM_KEY":{"kid":...,"sts":...}}` for an asked KID |
 
 The end of a command pipe acts as `q`, see the notes on stdin above. A
@@ -1645,7 +1694,7 @@ player version and what this build supports. The name dates from the first
 commit (v24) and stays, because front ends (E2iPlayer, ServiceApp) detect the
 player by it; the OE-A player sends `{"EPLAYER3_EXTENDED":{"version":185}}`.
 
-`{"EPLAYER3_EXTENDED":{"version":187,"start":1,"xcode":7,"achannel":1,"forcedonly":1,"hlsseg":3,"drmkey":3,"mpdopt":1,"c_l":1,"seekms":1}}`
+`{"EPLAYER3_EXTENDED":{"version":187,"start":1,"xcode":7,"achannel":1,"forcedonly":1,"hlsseg":3,"drmkey":3,"mpdopt":1,"c_l":1,"seekms":1,"br":1}}`
 
 A missing key means "not supported": front ends should read every key with a
 default of `0` (`.get(key, 0)`) and test the feature, not the version.
@@ -1664,10 +1713,11 @@ default of `0` (`.get(key, 0)`) and test the feature, not the version.
 | `cover` | `1` | `--cover <path>`: the embedded cover is written to path, message `cover`, see [Embedded cover](#-embedded-cover) | after 187 |
 | `c_l` | `1` | chapters: `c_l` after the track lists, stdin `cl`, see [Chapters](#-chapters) | 187 |
 | `seekms` | `1` | `gc`/`gf` take a fraction of a second (`gf754.321`), `ga<seconds>` lands on the first keyframe at or after the position | 187 |
+| `br` | `1` | stdin `BR` (byte counters of the selected video and audio track, answer `BR`), see [stdin commands](#-stdin-commands); ServiceApp uses it for its live bit rate | after 188 |
 
 The version number does not change with every feature: keys added after a release come in builds that still report the previous version (e.g. most keys above came in builds that reported 186 before the release of 187). A front end should therefore test the key, not the version.
 
-The number is `EXTEPLAYER3_VERSION` in `include/version.h`; a new version is that one line. The ipk release workflow (a push to master that changes it builds the packages and makes the release), its release notes and the BitBake recipe (`PKGV`) read it from there.
+The number is `EXTEPLAYER3_VERSION` in `include/version.h`; a new version is that one line. `configure.ac` and the BitBake recipe (`PKGV`) read it from there.
 
 ---
 
@@ -1704,7 +1754,16 @@ The number is `EXTEPLAYER3_VERSION` in `include/version.h`; a new version is tha
 | `EXTEPLAYER_VIDEO_SOCKET` | `v_c` datagram socket, default `/var/run/video.socket`, `""` off |
 | `EXTEPLAYER_TERM_SOCKET` | stop socket, default `/tmp/.exteplayerterm.socket`, `""` off |
 
-The prebuilt packages in `ipk/` are of version 187 (see `ipk/README.md`).
+### Autotools build (OE-Alliance tree)
+
+The OE-Alliance recipe builds with autotools: `./autogen.sh`, `./configure`,
+`make`. configure finds FFmpeg with pkg-config (for ffmpeg-ext put its
+`pkgconfig` directory first in `PKG_CONFIG_PATH`) and writes `config.h` with
+`HAVE_FLV2MPEG4_CONVERTER` (`--disable-flv2mpeg4` drops it), the large file
+defines and `AUDIO_GET_PTS`; `Makefile.am` includes it ahead of every source.
+`--enable-dreamnextgen` defines `HAVE_DREAMNEXTGEN` and adds
+`output/dream_video.c`. `configure.ac` takes the version from
+`EXTEPLAYER3_VERSION` in `include/version.h`.
 
 ---
 
@@ -1769,7 +1828,14 @@ also in OpenViX/exteplayer3)
 - Audio codec description and live channel count in the track messages
   (#19): [528ef20](https://github.com/BlackHole/exteplayer3/commit/528ef20),
   [e9a449a](https://github.com/BlackHole/exteplayer3/commit/e9a449a),
-  [cd9a8b7](https://github.com/BlackHole/exteplayer3/commit/cd9a8b7).
+  [cd9a8b7](https://github.com/BlackHole/exteplayer3/commit/cd9a8b7);
+  live channel count of passthrough AC-3 / E-AC-3 / ADTS AAC from the frame
+  headers (7.1 E-AC-3 with its dependent substream) and the DTS:X names of
+  eServiceMP3:
+  [8e743eb](https://github.com/BlackHole/exteplayer3/commit/8e743eb),
+  [5540ba2](https://github.com/BlackHole/exteplayer3/commit/5540ba2).
+- The `BR` byte counters for the live bit rate in ServiceApp:
+  [3bc8790](https://github.com/BlackHole/exteplayer3/commit/3bc8790).
 - HDR10/HLG detection of HEVC streams (#20):
   [5112b90](https://github.com/BlackHole/exteplayer3/commit/5112b90).
 - DTS core-frame padding (#21) and DTS-HD bypass mode (#22): the DTS driver
@@ -1782,7 +1848,12 @@ also in OpenViX/exteplayer3)
   [853bc07](https://github.com/BlackHole/exteplayer3/commit/853bc07),
   [a8529b0](https://github.com/BlackHole/exteplayer3/commit/a8529b0).
 - DD+ passthrough restart on VU+ Ultimo 4K / Duo 4K SE (#24):
-  [4ad6f5a](https://github.com/BlackHole/exteplayer3/commit/4ad6f5a).
+  [4ad6f5a](https://github.com/BlackHole/exteplayer3/commit/4ad6f5a);
+  restart at every audio start (DASH too), restart before the 0 s seek, the
+  timing from the audio start, the model test by prefix and the DD+ -> DD+
+  switch also for DASH:
+  [dfb325b](https://github.com/BlackHole/exteplayer3/commit/dfb325b),
+  [b513cca](https://github.com/BlackHole/exteplayer3/commit/b513cca).
 - The idea of the Dolby Atmos (JOC) detection in the track messages (#19):
   [7e399e8](https://github.com/BlackHole/exteplayer3/commit/7e399e8)
   (OpenViX c319e03).
@@ -1815,6 +1886,9 @@ also in OpenViX/exteplayer3)
   transcoded); the PCM header of the Dreambox; the full stream probe for
   UDP and RTP, atvcaptain:
   [d57e8e2](https://github.com/oe-alliance/exteplayer3/commit/d57e8e2).
+  The same for the GT Combo (C20, model `gtcombo`), which has the same audio
+  service, atvcaptain: oe-alliance-core
+  [cc473e8](https://github.com/oe-alliance/oe-alliance-core/commit/cc473e8).
   Other receivers are not affected.
 
 **OpenVu** ([OpenVu/exteplayer3](https://github.com/OpenVu/exteplayer3))
@@ -1828,6 +1902,8 @@ also in OpenViX/exteplayer3)
 - PCM blocks timed from the packets again when they drift more than 40 ms
   from the counted timestamp:
   [2cfe618](https://github.com/OpenVu/exteplayer3/commit/2cfe618).
+- The output pacing of video by the DTS instead of the PTS:
+  [3a8f39c](https://github.com/OpenVu/exteplayer3/commit/3a8f39c).
 - HiSilicon, opt-in: hardware A/V sync also for streams that are not DASH
   (`EP3_HISI_AV_SYNC`):
   [e82045e](https://github.com/OpenVu/exteplayer3/commit/e82045e).
@@ -1838,8 +1914,6 @@ also in OpenViX/exteplayer3)
   (Atto Pixel).
 - Opt-in: up to 12 LPCM frames per PES packet (`EP3_LPCM_FRAMES`):
   [4688e0e](https://github.com/OpenVu/exteplayer3/commit/4688e0e).
-- The output pacing of video by the DTS instead of the PTS:
-  [3a8f39c](https://github.com/OpenVu/exteplayer3/commit/3a8f39c).
 
 **boingbasti** ([boingbasti/e2-serviceapp-vti](https://github.com/boingbasti/e2-serviceapp-vti),
 `exteplayer3-build/src`)
@@ -1899,6 +1973,10 @@ image for the Amiko Viper 4K V20)
   of the first one, TangoCash (here a track for the decoder of the box first,
   then channels and bandwidth):
   [ce94a37](https://github.com/neutrino-images/ni-libstb-hal/commit/ce94a37).
+- The retry of an http(s) open after a transient failure, language codes
+  `qXX` as language `XX` when DASH audio tracks are grouped by language, and
+  the log line of an open stopped by the interrupt callback, TangoCash:
+  [a74f004](https://github.com/neutrino-images/ni-libstb-hal/commit/a74f004).
 - CENC KIDs and keys also as UUID and base64/base64url (ClearKey JSON), see
   [CENC keys per KID](#-cenc-keys-per-kid), TangoCash:
   [0c739c6](https://github.com/neutrino-images/ni-libstb-hal/commit/0c739c6).

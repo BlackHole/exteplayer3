@@ -2,27 +2,24 @@ ACLOCAL_AMFLAGS = -I m4
 
 bin_PROGRAMS = exteplayer3
 
-# the sources do not include config.h themselves (as upstream, which
-# builds without autotools): take it into every file
+# The sources take their build defines (HAVE_DREAMNEXTGEN,
+# HAVE_FLV2MPEG4_CONVERTER, large file support, AUDIO_GET_PTS) from
+# config.h, which configure writes: included ahead of every source.
 AM_CPPFLAGS = \
     -include $(top_builddir)/config.h \
     -I$(srcdir)/include \
     -I$(srcdir)/external \
     -I$(srcdir)/external/flv2mpeg4 \
-    $(FFMPEG_CFLAGS) \
-    $(XML2_CFLAGS) \
-    $(SSL_CFLAGS) \
-    $(BLURAY_CFLAGS) \
-    $(RTMP_CFLAGS) \
-    $(UDFREAD_CFLAGS)
+    $(FFMPEG_CFLAGS)
 
 AM_CFLAGS = -Wall -Wno-unused-parameter -Wno-unused-but-set-variable
 
+# Source list of the player as in exteplayer3_git.bb (SOURCE_FILES, MIPS/ARM
+# set). container/container_ffmpeg.c includes the other container/*.c files.
 exteplayer3_SOURCES = \
     main/exteplayer.c \
     container/container.c \
     container/container_ffmpeg.c \
-    tools/hevc_hdr.c \
     manager/manager.c \
     manager/audio.c \
     manager/video.c \
@@ -56,6 +53,7 @@ exteplayer3_SOURCES = \
     playback/playback.c \
     tools/ca_bundle.c \
     tools/debug.c \
+    tools/hevc_hdr.c \
     tools/pcm_export.c \
     tools/strbuffer.c \
     external/ffmpeg/src/bitstream.c \
@@ -74,16 +72,18 @@ endif
 
 exteplayer3_LDADD = \
     $(FFMPEG_LIBS) \
-    $(XML2_LIBS) \
-    $(SSL_LIBS) \
-    $(BLURAY_LIBS) \
-    $(RTMP_LIBS) \
-    $(UDFREAD_LIBS) \
-    $(ZLIB_LIBS) \
-    $(BZ2_LIBS) \
-    $(LZMA_LIBS) \
     $(PTHREAD_LIBS) \
     $(LIBM_LIBS) \
     $(DL_LIBS)
 
-EXTRA_DIST = autogen.sh README.md OPENBH.md
+# included by container/container_ffmpeg.c (and cc_ffmpeg.c), not compiled
+# on their own
+EXTRA_DIST = autogen.sh README.md LICENSE \
+    container/buff_ffmpeg.c \
+    container/cc_data.c \
+    container/cc_ffmpeg.c \
+    container/drm_key_ffmpeg.c \
+    container/flv2mpeg4_ffmpeg.c \
+    container/mpeg4p2_ffmpeg.c \
+    container/output_pacing.c \
+    container/wrapped_ffmpeg.c

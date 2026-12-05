@@ -631,7 +631,14 @@ static bool LinuxDvbReadProcLine(const char *path, char *buf, size_t size)
         ok = (NULL != fgets(buf, size, f));
         fclose(f);
         if (ok)
-            buf[strcspn(buf, "\r\n")] = '\0';
+        {
+            /* cut the line end; the index stays below size */
+            size_t i = 0;
+            while (i < size && buf[i] && buf[i] != '\r' && buf[i] != '\n')
+                i++;
+            if (i < size)
+                buf[i] = '\0';
+        }
     }
     return ok;
 }
@@ -1444,7 +1451,27 @@ int LinuxDvbAVSync(Context_t  *context, char *type __attribute__((unused))) {
     return ret;
 }
 
-int LinuxDvbClear(Context_t  *context __attribute__((unused)), char *type) 
+/* Whether a clear of the audio buffer restarts the decoder too, for a codec
+ * the receiver can pass on as a bitstream. EP3_CLEAR_RESTART=0 in the
+ * environment keeps the clear alone. */
+static bool LinuxDvbClearRestartsDecoder(int streamType)
+{
+    const char *env = getenv("EP3_CLEAR_RESTART");
+
+    if (env && !strcmp(env, "0"))
+        return false;
+    /* Vu+ Ultimo 4K / Duo 4K SE: setting the DD+ bypass mode again on a
+     * running DD+ decoder reconfigures the HDMI output and leaves it silent
+     * (OpenBH 02397bd). The DD+ start restart seeks by 0 s, so with a restart
+     * here every DD+ start set the bypass mode twice and stayed silent. A DD+
+     * decoder on these boxes is only ever flushed by a clear. */
+    if (AUDIOTYPE_AC3_PLUS == streamType && LinuxDvbEac3NeedsRestart())
+        return false;
+    return AUDIOTYPE_AC3 == streamType || AUDIOTYPE_AC3_PLUS == streamType ||
+           AUDIOTYPE_DTS == streamType;
+}
+
+int LinuxDvbClear(Context_t  *context __attribute__((unused)), char *type)
 {
     int32_t ret = cERR_LINUXDVB_NO_ERROR;
     uint8_t video = !strcmp("video", type);
@@ -1452,11 +1479,14 @@ int LinuxDvbClear(Context_t  *context __attribute__((unused)), char *type)
 
     linuxdvb_printf(10, "LinuxDvbClear v%d a%d\n", video, audio);
 
-    if ( (video && videofd != -1) || (audio && audiofd != -1) ) 
+    if ( (video && videofd != -1) || (audio && audiofd != -1) )
     {
+        /* reads /proc files the first time: before the mutex is taken */
+        if (audio && audiofd != -1)
+            (void)LinuxDvbDtsHdModeUsable();
         getLinuxDVBMutex();
 
-        if (video && videofd != -1) 
+        if (video && videofd != -1)
         {
             if (ioctl(videofd, VIDEO_CLEAR_BUFFER) == -1)
             {
@@ -1500,6 +1530,34 @@ int LinuxDvbClear(Context_t  *context __attribute__((unused)), char *type)
                     if (ioctl(audiofd, AUDIO_PLAY) < 0)
                     {
                         linuxdvb_err("AUDIO_PLAY: %s\n", strerror(errno));
+                    }
+                    LinuxDvbRestoreAudioChannel();
+                }
+                else if (writer && audioRunning && LinuxDvbClearRestartsDecoder(writer->caps->dvbStreamType))
+                {
+                    /* AC-3, E-AC-3 and DTS can go to the HDMI output as a
+                     * bitstream. After a backward seek, a clear alone leaves the
+                     * Broadcom decoder in that mode out of step: "cpfa err" and
+                     * "audio poll error" in the kernel log every 5 s, and some
+                     * seconds later the picture jumps back by several seconds
+                     * (Vu+ Uno 4K SE, YouTube 5.1). So the decoder is restarted
+                     * the way an audio switch does it: stop, bypass mode, play. */
+                    linuxdvb_printf(10, "clear: audio decoder restarted\n");
+                    if (ioctl(audiofd, AUDIO_STOP, NULL) == -1)
+                    {
+                        linuxdvb_err("AUDIO_STOP: ERROR %d, %s\n", errno, strerror(errno));
+                    }
+                    dts_hd_pending = AUDIOTYPE_DTS == writer->caps->dvbStreamType && LinuxDvbDtsHdModeUsable();
+                    if (ioctl(audiofd, AUDIO_SET_BYPASS_MODE, LinuxDvbMapBypassMode(writer->caps->dvbStreamType, true)) < 0 &&
+                        ioctl(audiofd, AUDIO_SET_BYPASS_MODE, LinuxDvbMapBypassMode(writer->caps->dvbStreamType, false)) < 0)
+                    {
+                        linuxdvb_err("AUDIO_SET_BYPASS_MODE: ERROR %d, %s\n", errno, strerror(errno));
+                    }
+                    else
+                        currentAudioBypass = writer->caps->dvbStreamType;
+                    if (ioctl(audiofd, AUDIO_PLAY, NULL) == -1)
+                    {
+                        linuxdvb_err("AUDIO_PLAY: ERROR %d, %s\n", errno, strerror(errno));
                     }
                     LinuxDvbRestoreAudioChannel();
                 }

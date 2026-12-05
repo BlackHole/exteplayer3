@@ -24,10 +24,10 @@ int test_clock_gettime(clockid_t clock, struct timespec *now);
 #undef fopen
 #undef clock_gettime
 
-/* The DD+ restart after the first passthrough start on VU+ Ultimo 4K / Duo 4K SE:
+/* The DD+ restart after every passthrough start on VU+ Ultimo 4K / Duo 4K SE:
  * the box is described by GetSTBType() and the two /proc files, time by a clock
  * that moves only when the test moves it. Every case runs in a child of its own,
- * as the arming is decided once per process. */
+ * with the state of the backend as at the start of a process. */
 
 static stb_type_t stb = STB_VUPLUS;
 static const char *model = "ultimo4k\n";
@@ -84,18 +84,23 @@ stb_type_t GetSTBType(void) { return stb; }
 int8_t PlaybackDieNow(int8_t value) { (void)value; return 0; }
 void E2iSendMsg(const char *format, ...) { (void)format; }
 
+static int resets;
 static int write_packet(void *call) { (void)call; writes++; return 100; }
-static int reset_writer(void) { return 0; }
+static int reset_writer(void) { resets++; return 0; }
 static WriterCaps_t eac3_caps = {.dvbStreamType = AUDIOTYPE_AC3_PLUS};
 static WriterCaps_t ac3_caps = {.dvbStreamType = AUDIOTYPE_AC3};
 static Writer_t eac3_writer = {.reset = reset_writer, .writeData = write_packet, .caps = &eac3_caps};
 static Writer_t ac3_writer = {.reset = reset_writer, .writeData = write_packet, .caps = &ac3_caps};
 static WriterCaps_t dts_caps = {.dvbStreamType = AUDIOTYPE_DTS};
 static Writer_t dts_writer = {.reset = reset_writer, .writeData = write_packet, .caps = &dts_caps};
+static WriterCaps_t aac_caps = {.dvbStreamType = AUDIOTYPE_AAC};
+static Writer_t aac_writer = {.reset = reset_writer, .writeData = write_packet, .caps = &aac_caps};
 Writer_t *getWriter(char *name)
 {
     if (!strcmp(name, "A_DTS"))
         return &dts_writer;
+    if (!strcmp(name, "A_AAC"))
+        return &aac_writer;
     return !strcmp(name, "A_EAC3") ? &eac3_writer : &ac3_writer;
 }
 Writer_t *getDefaultVideoWriter(void) { return NULL; }
@@ -138,8 +143,9 @@ static void start(void)
     assert(!Command(&context, OUTPUT_PLAY, "audio"));
 }
 
-/* Armed: fast polling until the first DD+ packet and 100 ms after it, then the
- * restart is due exactly once. A second start of the file does not arm it again. */
+/* Armed: fast polling until a DD+ packet is written and 100 ms have passed
+ * since the audio start, then the restart is due exactly once. Every audio
+ * start (a second start of the file too) arms it again. */
 static void armed(void)
 {
     uint8_t data[4] = {0x0b, 0x77};
@@ -147,10 +153,10 @@ static void armed(void)
     clock_ms = 1000;
     start();
     assert(LinuxDvbEac3RestartState() == 1);
-    clock_ms += 300;
+    clock_ms += 30;
     assert(LinuxDvbEac3RestartState() == 1);
     assert(!LinuxDvbOutput.Write(&context, &out) && writes == 1);
-    clock_ms += 99;
+    clock_ms += 69;
     assert(LinuxDvbEac3RestartState() == 1);
     clock_ms += 1;
     assert(LinuxDvbEac3RestartState() == 2);
@@ -159,9 +165,21 @@ static void armed(void)
     clock_ms += 200;
     assert(LinuxDvbEac3RestartState() == 0);
     assert(!Command(&context, OUTPUT_PLAY, "audio"));
+    assert(LinuxDvbEac3RestartState() == 1);
+    clock_ms += 300;
+    assert(LinuxDvbEac3RestartState() == 1);
+    /* a packet later than 100 ms after the start: due right away */
     assert(!LinuxDvbOutput.Write(&context, &out));
-    clock_ms += 200;
+    assert(LinuxDvbEac3RestartState() == 2);
     assert(LinuxDvbEac3RestartState() == 0);
+}
+
+/* /proc/stb/info/vumodel and /proc/stb/audio/ac3 compared by prefix */
+static void prefixes(void)
+{
+    model = "ultimo4k \n";
+    mode = "passthrough \n";
+    armed();
 }
 
 static void duo4kse(void)
@@ -188,7 +206,7 @@ static void other_model(void) { model = "uno4kse\n"; never_due(); }
 static void not_passthrough(void) { mode = "downmix\n"; never_due(); }
 static void not_a_vuplus(void) { stb = STB_OTHER; never_due(); }
 static void plain_ac3(void) { encoding = "A_AC3"; never_due(); }
-static void dash(void) { playback.isDash = 1; never_due(); }
+static void dash(void) { playback.isDash = 1; armed(); }
 static void forced_off(void) { assert(!setenv("EP3_EAC3_RESTART", "0", 1)); never_due(); }
 
 static void forced_on(void)
@@ -220,18 +238,17 @@ static void cancelled_by_stop(void)
     assert(LinuxDvbEac3RestartState() == 0);
 }
 
-/* No fast polling for ever when the first packet is late; it is due all the same. */
+/* Fast polling until the first packet, however late it is; then due at once. */
 static void late_first_packet(void)
 {
     uint8_t data[4] = {0x0b, 0x77};
     AudioVideoOut_t out = {.data = data, .len = sizeof(data), .type = "audio"};
     start();
     clock_ms += 5000;
-    assert(LinuxDvbEac3RestartState() == 0);
-    assert(!LinuxDvbOutput.Write(&context, &out));
     assert(LinuxDvbEac3RestartState() == 1);
-    clock_ms += 100;
+    assert(!LinuxDvbOutput.Write(&context, &out));
     assert(LinuxDvbEac3RestartState() == 2);
+    assert(LinuxDvbEac3RestartState() == 0);
 }
 
 /* One audio switch to a track written as `to`: whether it went the full way
@@ -326,7 +343,56 @@ static void full_other_model(void) { model = "uno4kse\n"; eac3_always_full(); }
 static void full_not_passthrough(void) { mode = "downmix\n"; eac3_always_full(); }
 static void full_not_a_vuplus(void) { stb = STB_OTHER; eac3_always_full(); }
 static void full_forced_off(void) { assert(!setenv("EP3_EAC3_RESTART", "0", 1)); eac3_always_full(); }
-static void full_dash(void) { playback.isDash = 1; eac3_always_full(); }
+static void full_dash_other_model(void) { playback.isDash = 1; model = "uno4kse\n"; eac3_always_full(); }
+
+/* DASH: the DD+ -> DD+ switch keeps the decoder running as well and resets
+ * the audio writer for the new representation. */
+static void dash_kept(void)
+{
+    playback.isDash = 1;
+    start_and_restart();
+    resets = 0;
+    assert(!full_switch("A_EAC3"));
+    assert(resets == 1);
+    assert(full_switch("A_AC3"));
+    assert(full_switch("A_EAC3"));
+    assert(!full_switch("A_EAC3"));
+}
+
+/* The clear of a seek with AC-3, E-AC-3 or DTS: the decoder is restarted as
+ * by a switch (stop, bypass mode, play), on any model, unless
+ * EP3_CLEAR_RESTART=0; other codecs are only cleared. */
+static int clear_restarts(const char *what)
+{
+    encoding = what;
+    calls_reset();
+    assert(!Command(&context, OUTPUT_CLEAR, "audio"));
+    assert(called(AUDIO_CLEAR_BUFFER) == 1 && called(AUDIO_CONTINUE) == 1);
+    if (!called(AUDIO_STOP))
+    {
+        assert(!called(AUDIO_SET_BYPASS_MODE) && !called(AUDIO_PLAY));
+        return 0;
+    }
+    assert(called(AUDIO_STOP) == 1 && called(AUDIO_SET_BYPASS_MODE) == 1 && called(AUDIO_PLAY) == 1);
+    return 1;
+}
+
+static void passthrough_clear(void)
+{
+    model = "uno4kse\n";
+    encoding = "A_AC3";
+    start();
+    assert(clear_restarts("A_AC3"));
+    assert(clear_restarts("A_EAC3"));
+    assert(clear_restarts("A_DTS"));
+    assert(!clear_restarts("A_AAC"));
+    assert(!setenv("EP3_CLEAR_RESTART", "0", 1));
+    assert(!clear_restarts("A_AC3"));
+    assert(!unsetenv("EP3_CLEAR_RESTART"));
+    assert(!Command(&context, OUTPUT_STOP, "audio"));
+    /* no decoder running: nothing to restart */
+    assert(!clear_restarts("A_AC3"));
+}
 
 static int run(const char *name, void (*test)(void))
 {
@@ -351,6 +417,7 @@ int main(void)
     unsetenv("EP3_EAC3_RESTART");
     failed += run("armed on ultimo4k", armed);
     failed += run("armed on duo4kse", duo4kse);
+    failed += run("model and mode by prefix", prefixes);
     failed += run("other model", other_model);
     failed += run("no passthrough", not_passthrough);
     failed += run("not a VU+", not_a_vuplus);
@@ -368,6 +435,8 @@ int main(void)
     failed += run("DD+ switch without passthrough", full_not_passthrough);
     failed += run("DD+ switch not on a VU+", full_not_a_vuplus);
     failed += run("DD+ switch with EP3_EAC3_RESTART=0", full_forced_off);
-    failed += run("DD+ switch with DASH", full_dash);
+    failed += run("DD+ switch with DASH on another model", full_dash_other_model);
+    failed += run("DASH DD+ -> DD+ switch keeps the decoder", dash_kept);
+    failed += run("passthrough clear restarts the decoder", passthrough_clear);
     return failed ? 1 : 0;
 }

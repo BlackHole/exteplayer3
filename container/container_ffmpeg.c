@@ -116,9 +116,25 @@ static pthread_mutex_t seek_mutex = PTHREAD_MUTEX_INITIALIZER;
  * the play thread does not link it (unit tests build the thread without it) */
 typedef int32_t (*UpdateTracksFn)(Context_t *context, char *filename, int32_t initial, int32_t wait);
 static UpdateTracksFn tracksUpdatePending = NULL;
+static UpdateTracksFn lateAudioUpdate = NULL;
 
 static pthread_t PlayThread;
+/* 1 from before pthread_create() of the play thread until the thread clears
+ * it as its last statement. The stop waits for 0 and then closes and frees
+ * what the thread used: the clear is a release store and every test of the
+ * flag an acquire load, so whoever sees 0 also sees all the thread wrote
+ * before (a plain int gives no such order on ARM and MIPS). */
 static int32_t hasPlayThreadStarted = 0;
+
+static inline int32_t PlayThreadRunning(void)
+{
+    return __atomic_load_n(&hasPlayThreadStarted, __ATOMIC_ACQUIRE);
+}
+
+static inline void PlayThreadSetRunning(int32_t running)
+{
+    __atomic_store_n(&hasPlayThreadStarted, running, __ATOMIC_RELEASE);
+}
 
 static AVFormatContext *avContextTab[IPTV_AV_CONTEXT_MAX_NUM] = {NULL, NULL};
 static int32_t use_custom_io[IPTV_AV_CONTEXT_MAX_NUM] = {0, 0};
@@ -126,7 +142,31 @@ static AVDictionary *g_avio_opts = NULL;
 
 static uint8_t isContainerRunning = 0;
 
+/* latestPts belongs to the play thread (and to the open before it starts).
+ * The position query and the seek of main() read latestPtsShared, which the
+ * writer publishes after each change (latest_pts_publish): a 64-bit load or
+ * store is two 32-bit ones on ARM and MIPS32, a plain read from the other
+ * thread could take half of an old and half of a new PTS. A mutex, as a
+ * lock-free 64-bit atomic is not there on MIPS32. */
 static int64_t latestPts = 0;
+static int64_t latestPtsShared = 0;
+static pthread_mutex_t latestPtsMutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void latest_pts_publish(void)
+{
+    pthread_mutex_lock(&latestPtsMutex);
+    latestPtsShared = latestPts;
+    pthread_mutex_unlock(&latestPtsMutex);
+}
+
+static int64_t latest_pts_read(void)
+{
+    int64_t pts;
+    pthread_mutex_lock(&latestPtsMutex);
+    pts = latestPtsShared;
+    pthread_mutex_unlock(&latestPtsMutex);
+    return pts;
+}
 
 static int32_t restart_audio_resampling = 0;
 
@@ -245,6 +285,13 @@ static void releaseSeekMutex()
 
 typedef int32_t (* Write_FN) (void  *, void *);
 
+/* Without the buffered output: the stamp the play thread took before it read
+ * the packet it writes (FFMPEGThread), checked in Write() right before the
+ * packet goes out, see PlaybackStampSet() in playback.c. Only the play thread
+ * uses these two. */
+static int g_checkStamp = 0;
+static void *g_readStamp = NULL;
+
 static int32_t Write(Write_FN WriteFun, void *context, void *privateData, int64_t pts)
 {
     /* Because Write is blocking we will release mutex which protect
@@ -286,6 +333,18 @@ static int32_t Write(Write_FN WriteFun, void *context, void *privateData, int64_
             OutputPacingWait(ctx, PACING_STREAM_VIDEO, pts);
         else if (ctx->output->audio && WriteFun == ctx->output->audio->Write)
             OutputPacingWait(ctx, PACING_STREAM_AUDIO, pts);
+    }
+    /* A seek may have come since the packet was read: its clear is done or
+     * follows, the packet of the old position must not go out after it.
+     * Checked right before the write, after the pacing wait. */
+    if (g_checkStamp && WriteFun != ctx->output->subtitle->Write &&
+        __atomic_load_n(&ctx->playback->stamp, __ATOMIC_SEQ_CST) != g_readStamp)
+    {
+        ffmpeg_printf(20, "packet of the position before a seek dropped\n");
+        getMutex(__FILE__, __FUNCTION__,__LINE__);
+        *extra = saved;
+        free(copy);
+        return 0;
     }
     ret = WriteFun(context, privateData);
     getMutex(__FILE__, __FUNCTION__,__LINE__);
@@ -593,6 +652,25 @@ static int dash_audio_compare(const Track_t *a, const Track_t *b)
     return 0;
 }
 
+/* Language codes compared as the same language: case-insensitive, and a
+ * code of the ISO 639-2 local-use range written as 'q' and a two-letter code
+ * ("qde" for a German Dolby track, as some broadcasters label them) counts
+ * as that two-letter code. Only for comparing: the track keeps its name. */
+static const char *lang_base(const char *lang)
+{
+    if (lang == NULL)
+        return "";
+    if (strlen(lang) == 3 && (lang[0] == 'q' || lang[0] == 'Q') &&
+        isalpha((unsigned char)lang[1]) && isalpha((unsigned char)lang[2]))
+        return lang + 1;
+    return lang;
+}
+
+static int lang_equal(const char *a, const char *b)
+{
+    return !strcasecmp(lang_base(a), lang_base(b));
+}
+
 /* MPEG-DASH exports every audio representation as a stream of its own, in
  * manifest order. Without a requested track the player starts with the best
  * one (dash_audio_compare()) of the language of the first track instead of
@@ -620,7 +698,7 @@ static int32_t select_dash_audio(Track_t *tracks, int32_t count, int32_t first)
     {
         if (tracks[i].pending || tracks[i].Id < 0 || !tracks[i].stream ||
             tracks[i].AVIdx != tracks[first].AVIdx ||
-            strcasecmp(tracks[i].Name ? tracks[i].Name : "", lang))
+            !lang_equal(tracks[i].Name, lang))
             continue;
         if (dash_audio_compare(&tracks[i], &tracks[best]) > 0)
             best = i;
@@ -697,20 +775,34 @@ static int packet_matches_track(const Track_t *track, unsigned int context_index
     return track && track->AVIdx == context_index && track->stream == stream;
 }
 
-/* Compressed bytes of the selected video and audio track, for the live
- * bitrate (the "BR" command). They wrap at 4 GB: the reader takes the
- * difference of two readings modulo 2^32. 32 bit, so a reading from the
- * command thread is never torn. */
-static volatile uint32_t g_video_bytes;
-static volatile uint32_t g_audio_bytes;
-static volatile int      g_have_video_bytes;
-static volatile int      g_have_audio_bytes;
+/* Compressed bytes of the selected video and audio track, for a live bit
+ * rate in the front end (stdin "BR", from OpenBH, BlackHole/exteplayer3
+ * 3bc8790): every packet the demuxer reads for the track selected at that
+ * moment counts, for the whole process; a track switch or a seek does not
+ * reset them. 32 bit, wrapping at 4 GiB: the front end takes the difference
+ * of two readings modulo 2^32. Written by the demuxer thread only, read by
+ * the command thread: 32 bit atomic loads and stores, so a reading is never
+ * torn. */
+static uint32_t bitrate_video_bytes;
+static uint32_t bitrate_audio_bytes;
+static int      bitrate_have_video;
+static int      bitrate_have_audio;
 
-/* -1 when the stream has no such track (yet) */
+static void bitrate_bytes_add(uint32_t *bytes, int *have, int size)
+{
+    if (size <= 0)
+        return;
+    __atomic_store_n(bytes, __atomic_load_n(bytes, __ATOMIC_RELAXED) + (uint32_t)size, __ATOMIC_RELAXED);
+    __atomic_store_n(have, 1, __ATOMIC_RELAXED);
+}
+
+/* -1 for a track the stream has not had (yet) */
 void container_ffmpeg_get_bitrate_bytes(int64_t *video, int64_t *audio)
 {
-    *video = g_have_video_bytes ? (int64_t)g_video_bytes : -1;
-    *audio = g_have_audio_bytes ? (int64_t)g_audio_bytes : -1;
+    *video = __atomic_load_n(&bitrate_have_video, __ATOMIC_RELAXED) ?
+             (int64_t)__atomic_load_n(&bitrate_video_bytes, __ATOMIC_RELAXED) : -1;
+    *audio = __atomic_load_n(&bitrate_have_audio, __ATOMIC_RELAXED) ?
+             (int64_t)__atomic_load_n(&bitrate_audio_bytes, __ATOMIC_RELAXED) : -1;
 }
 
 /* HDR type of the selected video stream, HEVC_HDR_*. The play thread finds it
@@ -1057,7 +1149,10 @@ static char* Codec2Encoding(int32_t codec_id, int32_t media_type, uint8_t *extra
     case AV_CODEC_ID_AAC:
         if (extradata_size >= 2) {
             MPEG4AudioConfig m4ac;
-            int off = avpriv_mpeg4audio_get_config(&m4ac, extradata, extradata_size * 8, 1);
+            int off;
+            /* the log line below reads object_type also when the parse fails */
+            memset(&m4ac, 0, sizeof(m4ac));
+            off = avpriv_mpeg4audio_get_config(&m4ac, extradata, extradata_size * 8, 1);
             ffmpeg_printf(1,"aac [%d] off[%d]\n", m4ac.object_type, off);
             if (off < 0) {
                 return "A_IPCM";
@@ -1215,8 +1310,8 @@ static const char *Codec2AudioDescription(int32_t codec_id, int profile)
     switch (codec_id)
     {
     case AV_CODEC_ID_DTS:
+        /* the names of eServiceMP3: DTS:X is carried in DTS-HD MA */
 #ifdef AV_PROFILE_DTS_HD_MA_X_IMAX
-        /* OpenBH: the names of eServiceMP3 (DTS:X is carried in DTS-HD MA) */
         if (profile == AV_PROFILE_DTS_HD_MA_X_IMAX)
             return "DTS-HD MA + DTS:X IMAX";
 #endif
@@ -1243,8 +1338,6 @@ static const char *Codec2AudioDescription(int32_t codec_id, int profile)
             return AUDIO_DESC_EAC3_ATMOS;
 #endif
         return AUDIO_DESC_EAC3;
-    case AV_CODEC_ID_AC4:
-        return "Dolby AC-4";
     case AV_CODEC_ID_TRUEHD:
         return "Dolby TrueHD";
     case AV_CODEC_ID_MLP:
@@ -1821,8 +1914,8 @@ int container_ffmpeg_audio_info_gen(void)
 }
 
 /* For the audio manager. Returns 0 if track_id is not the track that plays.
- * *channels: channel count of the decoded frames or, for passthrough
- * audio, of the frame headers; 0 if unknown. *description: a constant string if the packets say more than
+ * *channels: channel count of the decoded frames or, for passthrough audio,
+ * of the frame headers; 0 if unknown. *description: a constant string if the packets say more than
  * the codec parameters did, else NULL. *info: the values of the stream
  * while it plays (the codec parameters change with an HLS variant of another
  * audio format). */
@@ -1844,14 +1937,11 @@ int container_ffmpeg_audio_live_info(int32_t track_id, int *channels, const char
     return ret;
 }
 
-/* ------------------------------------------------------------------ */
-/* Channel count of passthrough audio from the frame headers. A track  */
-/* that is not decoded here had only the channels of the codec         */
-/* parameters, so a change such as 5.1 programme audio to 2.0 in an ad */
-/* break was not seen. AC-3, E-AC-3 (independent substream 0: acmod +  */
-/* lfeon, as eServiceMP3 counts it, so 7.1 with a dependent substream  */
-/* reports its 5.1 core) and ADTS AAC.                                 */
-/* ------------------------------------------------------------------ */
+/* Channel count of passthrough audio from the frame headers, as eServiceMP3
+ * counts it (from OpenBH, BlackHole/exteplayer3 8e743eb and 5540ba2). A track
+ * that is not decoded here had only the channels of the codec parameters, so
+ * a change such as 5.1 programme audio to 2.0 in an ad break was not seen. */
+
 /* AC-3 (bsid <= 10) syncframe: acmod and lfeon from the bsi, 1 if valid */
 static int ac3_frame_acmod(const uint8_t *data, size_t size, unsigned int *acmod, unsigned int *lfeon)
 {
@@ -1877,13 +1967,13 @@ static int ac3_frame_acmod(const uint8_t *data, size_t size, unsigned int *acmod
 }
 
 /* E-AC-3 speaker locations as the 16 bit chanmap of a dependent substream
- * numbers them (bit 15 first), and which of them are pairs (ETSI TS 102 366
- * E.1.3.1.8): L C R Ls Rs Lc/Rc Lrs/Rrs Cs Ts Lsd/Rsd Lw/Rw Vhl/Vhr Vhc
- * Lts/Rts LFE2 LFE. */
+ * numbers them (location 0 in the most significant bit), and which of them
+ * are pairs (ETSI TS 102 366 E.1.3.1.8): L C R Ls Rs Lc/Rc Lrs/Rrs Cs Ts
+ * Lsd/Rsd Lw/Rw Vhl/Vhr Vhc Lts/Rts LFE2 LFE. */
 #define EAC3_LOC(n) (1u << (15 - (n)))
 #define EAC3_LOC_PAIRS (EAC3_LOC(5) | EAC3_LOC(6) | EAC3_LOC(9) | EAC3_LOC(10) | EAC3_LOC(11) | EAC3_LOC(13))
 
-/* the locations of acmod / lfeon, in chanmap bits */
+/* the locations of acmod / lfeon, as chanmap bits */
 static unsigned int eac3_acmod_locations(unsigned int acmod, unsigned int lfeon)
 {
     static const unsigned int loc[8] = {
@@ -1909,10 +1999,10 @@ static unsigned int eac3_locations_channels(unsigned int locations)
     return n;
 }
 
-/* E-AC-3 syncframe header of substream 0. *frame_size is set when the header
- * is valid. Returns 1 for the independent frame with its locations in
- * *locations, 2 for a dependent frame with a chanmap in *locations, 0 for
- * any other frame. */
+/* E-AC-3 syncframe header. *frame_size is set when the header is valid.
+ * Returns 1 for an independent frame of substream 0 with its locations in
+ * *locations, 2 for a dependent frame of substream 0 with a chanmap in
+ * *locations, 0 for any other frame. */
 static int eac3_frame_locations(const uint8_t *data, size_t size, unsigned int *frame_size, unsigned int *locations)
 {
     eac3_bits_t br = { data, size, 0, 1 };
@@ -1942,7 +2032,7 @@ static int eac3_frame_locations(const uint8_t *data, size_t size, unsigned int *
         *locations = eac3_acmod_locations(acmod, lfeon);
         return 1;
     }
-    /* dependent: volume control parameters, then the chanmap */
+    /* dependent: dialnorm and compr (twice for 1+1), then the chanmap */
     for (i = 0; i < (acmod ? 1U : 2U); ++i)
     {
         eac3_bits_skip(&br, 5);                 /* dialnorm */
@@ -1961,7 +2051,7 @@ static int eac3_frame_locations(const uint8_t *data, size_t size, unsigned int *
 
 /* Channels of an AC-3 / E-AC-3 packet: the independent frame of substream 0
  * (or the AC-3 core in front of E-AC-3) with the locations a dependent frame
- * adds, so 7.1 (5.1 + Lrs/Rrs) counts 8. */
+ * adds, so 7.1 (5.1 + Lrs/Rrs) counts 8. 0 if the packet has no such frame. */
 static unsigned int ac3_packet_channels(const uint8_t *data, size_t size)
 {
     size_t offset = 0;
@@ -2006,7 +2096,7 @@ static unsigned int ac3_packet_channels(const uint8_t *data, size_t size)
     return have_independent ? eac3_locations_channels(locations) : 0;
 }
 
-/* ADTS AAC: channel_configuration, 0 (a program config element) is unknown */
+/* ADTS AAC: channel_configuration; 0 (a program config element) is unknown */
 static unsigned int adts_packet_channels(const uint8_t *data, size_t size)
 {
     unsigned int config;
@@ -2029,7 +2119,8 @@ static unsigned int audio_header_count     = 0;
 
 static void audio_live_frame(int32_t track_id, int channels);
 
-/* Called for every packet of a passthrough audio track (not decoded here) */
+/* Called for every packet of the audio track that plays when it is passed
+ * on to the receiver (not decoded or transcoded here). */
 static void audio_live_header_channels(int32_t track_id, AVStream *stream, const uint8_t *data, size_t size)
 {
     const int codec_id = (int)get_codecpar(stream)->codec_id;
@@ -2434,6 +2525,57 @@ static int network_read_retry(int64_t start, int64_t now)
     return now >= start && now - start < 10 * AV_TIME_BASE;
 }
 
+/* An http(s) open that fails the way a CDN edge in trouble does is tried
+ * again: a 5xx answer, an error page under a success status (the probe finds
+ * no media: AVERROR_INVALIDDATA), a connection that was reset or timed out,
+ * or closed before the answer (AVERROR_EOF).
+ * At most OPEN_HTTP_ATTEMPTS in all, after a pause of OPEN_HTTP_RETRY_PAUSE_MS
+ * times the attempt, and no new attempt once the first one started more than
+ * the http timeout (-T, 10 s by default, at least that) ago. */
+#define OPEN_HTTP_ATTEMPTS        3
+#define OPEN_HTTP_RETRY_PAUSE_MS  500
+#define OPEN_HTTP_RETRY_WINDOW_MS 10000
+
+static int open_err_transient(int err)
+{
+    return err == AVERROR_INVALIDDATA ||
+           err == AVERROR_HTTP_SERVER_ERROR ||
+           err == AVERROR(EAGAIN) ||
+           err == AVERROR(ETIMEDOUT) ||
+           err == AVERROR(ECONNRESET) ||
+           err == AVERROR_EOF;
+}
+
+/* q (abortRequested, set by the stdin thread) or the end of the playback */
+static int open_stop_requested(PlaybackHandler_t *p)
+{
+    return __atomic_load_n(&p->abortRequested, __ATOMIC_ACQUIRE) || PlaybackDieNow(0);
+}
+
+/* the pause before the next attempt, ended by a stop; 1: go on */
+static int open_retry_pause(PlaybackHandler_t *p, uint32_t ms)
+{
+    while (ms)
+    {
+        uint32_t step = ms < 20 ? ms : 20;
+        if (open_stop_requested(p))
+            return 0;
+        usleep(step * 1000);
+        ms -= step;
+    }
+    return !open_stop_requested(p);
+}
+
+/* Why the interrupt callback ended an open (AVERROR_EXIT): logged once, at
+ * the end of the open, not from the callback that FFmpeg polls in loops. */
+static void open_log_interrupted(PlaybackHandler_t *p, int err)
+{
+    if (err != AVERROR_EXIT || readStallFired)
+        return;
+    ffmpeg_printf(10, "open interrupted: abortRequested=%u dieNow=%d\n",
+                  (unsigned)__atomic_load_n(&p->abortRequested, __ATOMIC_ACQUIRE), (int)PlaybackDieNow(0));
+}
+
 static int64_t context_duration_ms(AVFormatContext *av)
 {
     return av->duration > 0 && av->duration != AV_NOPTS_VALUE ? av->duration / 1000 : 0;
@@ -2611,8 +2753,26 @@ static void radio_metadata_update(AVFormatContext *av, AVStream *stream,
  * buffered (PTS gap + 800 ms). On by default on Dreambox only;
  * EP3_LIVE_SYNC=1 enables it on other boxes, EP3_LIVE_SYNC=0 disables it. */
 #include <time.h>
-static volatile int     ls_state  = 0;   /* 0 not started, 1 holding, 2 done/off */
+/* 0 not started, 1 holding, 2 done/off; written by the play thread and by
+ * ls_thread, so every access is atomic (ls_get_state/ls_put_state) */
+static int              ls_state  = 0;
 static int              ls_default = 0;  /* default of the box, set by FFMPEGThread() */
+/* ls_thread, started by the play thread in ls_on_video() and joined by it
+ * before it ends (ls_join): the stop frees the context only after the play
+ * thread has ended, so ls_thread never reads it after the free. Only the play
+ * thread touches these two. */
+static pthread_t        ls_tid;
+static int              ls_tid_valid = 0;
+
+static inline int ls_get_state(void)
+{
+    return __atomic_load_n(&ls_state, __ATOMIC_ACQUIRE);
+}
+
+static inline void ls_put_state(int state)
+{
+    __atomic_store_n(&ls_state, state, __ATOMIC_RELEASE);
+}
 /* written by the demuxer thread, read by ls_thread: under ls_pts_mutex,
  * a 64-bit load or store is not atomic on 32-bit ARM and MIPS */
 static pthread_mutex_t  ls_pts_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -2649,7 +2809,7 @@ static void *ls_thread(void *arg)
      * if it was not enough, so keep zapping fast. EP3_LIVE_SYNC_MARGIN=ms */
     const char *menv = getenv("EP3_LIVE_SYNC_MARGIN");
     int64_t margin = menv ? atoi(menv) : 400;
-    while (ls_state == 1 && context->playback && context->playback->isPlaying)
+    while (ls_get_state() == 1 && context->playback && context->playback->isPlaying)
     {
         int64_t el = ls_now_ms() - t0;
         int64_t last_v = ls_get_pts(&ls_last_v);
@@ -2668,9 +2828,9 @@ static void *ls_thread(void *arg)
             break;
         usleep(50000);
     }
-    if (ls_state == 1)
+    if (ls_get_state() == 1)
     {
-        ls_state = 2;
+        ls_put_state(2);
         if (context->playback && context->playback->isPlaying && !context->playback->isPaused)
             context->output->Command(context, OUTPUT_CONTINUE, NULL);
         printf("{\"log\":\"live sync: audio gap %lld ms, held %lld ms\"}\n", (long long)maxgap, (long long)(ls_now_ms() - t0));
@@ -2738,7 +2898,7 @@ static void *ls_thread(void *arg)
 static void ls_on_video(Context_t *context, int64_t pts)
 {
     if (pts != INVALID_PTS_VALUE) ls_set_pts(&ls_last_v, pts);
-    if (ls_state != 0) return;
+    if (ls_get_state() != 0) return;
     const char *env = getenv("EP3_LIVE_SYNC");
     int enabled = env ? env[0] != '0' : ls_default;
     if (!enabled || !avContextTab[0] ||
@@ -2747,20 +2907,31 @@ static void ls_on_video(Context_t *context, int64_t pts)
         ffmpeg_printf(10, "live sync bypass: enabled=%d duration_us=%"PRId64"\n",
                       enabled,
                       avContextTab[0] ? avContextTab[0]->duration : AV_NOPTS_VALUE);
-        ls_state = 2;
+        ls_put_state(2);
         return;
     }
-    ls_state = 1;
+    ls_put_state(1);
     context->output->Command(context, OUTPUT_PAUSE, NULL);
-    pthread_t th;
-    pthread_attr_t at; pthread_attr_init(&at);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&th, &at, ls_thread, context) != 0)
+    if (pthread_create(&ls_tid, NULL, ls_thread, context) != 0)
     {
-        ls_state = 2;
+        ls_put_state(2);
         context->output->Command(context, OUTPUT_CONTINUE, NULL);
     }
-    pthread_attr_destroy(&at);
+    else
+    {
+        ls_tid_valid = 1;
+    }
+}
+
+/* the play thread at its end, after isPlaying = 0: ls_thread leaves its
+ * loops within one sleep (at most 250 ms) */
+static void ls_join(void)
+{
+    if (ls_tid_valid)
+    {
+        pthread_join(ls_tid, NULL);
+        ls_tid_valid = 0;
+    }
 }
 
 /* ************************************************************************ */
@@ -3430,6 +3601,9 @@ static void FFMPEGThread(Context_t *context)
     uint32_t bufferSize = 0;
     context->output->Command(context, OUTPUT_GET_BUFFER_SIZE, &bufferSize);
     ffmpeg_printf(10, "bufferSize [%u]\n", bufferSize);
+    /* the buffered output drops the packets of an old stamp itself */
+    g_checkStamp = 0 == bufferSize;
+    g_readStamp = __atomic_load_n(&context->playback->stamp, __ATOMIC_SEQ_CST);
 
     /* The start position goes through the seek of the loop below before the
      * first packet is read, so nothing from 0 is written. Not for live
@@ -3457,6 +3631,10 @@ static void FFMPEGThread(Context_t *context)
         g_start_position_us = 0;
     }
 
+    /* An HLS ad can start with video only. Open the audio output when the
+     * first audio stream arrives, outside the demuxer's read lock. */
+    UpdateTracksFn awaitAudio = lateAudioUpdate;
+    int startAudio = 0;
     int8_t isWaitingForFinish = 0;
     while ( context && context->playback && context->playback->isPlaying )
     {
@@ -3488,13 +3666,40 @@ static void FFMPEGThread(Context_t *context)
 
         {
             UpdateTracksFn update = __atomic_exchange_n(&tracksUpdatePending, NULL, __ATOMIC_ACQ_REL);
-            if (update)
+            if (update || startAudio)
             {
-                update(context, context->playback->uri, 0, 1);
+                (startAudio ? awaitAudio : update)(context, context->playback->uri, 0, 1);
+            }
+            if (startAudio)
+            {
+                startAudio = 0;
+                awaitAudio = NULL;
+                if (context->playback->isAudio && context->output->audio)
+                {
+                    if (context->output->audio->Command(context, OUTPUT_OPEN, "audio") == 0)
+                    {
+                        context->output->Command(context, OUTPUT_AVSYNC, NULL);
+                        context->output->audio->Command(context, OUTPUT_PLAY, "audio");
+                        pthread_mutex_lock(&audio_live_mutex);
+                        ++audio_live_gen;
+                        pthread_mutex_unlock(&audio_live_mutex);
+                        E2iSendMsg("{\"a_added\":{}}\n");
+                    }
+                }
             }
         }
 
         getMutex(__FILE__, __FUNCTION__,__LINE__);
+
+        /* The stamp of what is read in this round, taken before the test of
+         * isSeeking below and before the queued seek is taken: a seek sets
+         * isSeeking, then changes the stamp, then queues and clears. Seen the
+         * new stamp, isSeeking is seen too; an old stamp makes Write() drop
+         * the packet once the stamp has changed (see PlaybackStampSet()). */
+        if (context->playback)
+        {
+            g_readStamp = __atomic_load_n(&context->playback->stamp, __ATOMIC_SEQ_CST);
+        }
 
         if (!context->playback || !context->playback->isPlaying ||
             context->playback->isSeeking || context->playback->isAudioSwitching)
@@ -3629,6 +3834,7 @@ static void FFMPEGThread(Context_t *context)
             currentVideoPts = -1;
             currentAudioPts = -1;
             latestPts = 0;
+            latest_pts_publish();
 #ifdef HAVE_DREAMNEXTGEN
             seekWaitVideoKey = true;
             seekVideoKeyPts = INVALID_PTS_VALUE;
@@ -3807,6 +4013,11 @@ static void FFMPEGThread(Context_t *context)
 
             int32_t pid = stream_track_id(avContextTab[cAVIdx],
                                           avContextTab[cAVIdx]->streams[packet.stream_index]);
+            if (awaitAudio && cAVIdx == 0 &&
+                get_codecpar(avContextTab[0]->streams[packet.stream_index])->codec_type == AVMEDIA_TYPE_AUDIO)
+            {
+                startAudio = 1;
+            }
 
             multiContextLastPts[cAVIdx] = doCalcPts(avContextTab[cAVIdx]->start_time,
                 avContextTab[cAVIdx]->streams[packet.stream_index]->time_base, packet.pts);
@@ -3849,11 +4060,7 @@ static void FFMPEGThread(Context_t *context)
             if (packet_matches_track(videoTrack, cAVIdx,
                                      avContextTab[cAVIdx]->streams[packet.stream_index]))
             {
-                if (packet.size > 0)
-                {
-                    g_video_bytes += (uint32_t)packet.size;
-                    g_have_video_bytes = 1;
-                }
+                bitrate_bytes_add(&bitrate_video_bytes, &bitrate_have_video, packet.size);
                 hevc_hdr_update(context, avContextTab[cAVIdx]->streams[packet.stream_index], &packet);
                 video_live_packet(context, videoTrack, avContextTab[cAVIdx]->streams[packet.stream_index]);
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(56, 34, 100)
@@ -3866,6 +4073,7 @@ static void FFMPEGThread(Context_t *context)
                     seekVideoKeyPts = INVALID_PTS_VALUE;
 #endif
                     mpeg4p2_write_packet(context, mpeg4p2_context, videoTrack, cAVIdx, &currentVideoPts, &latestPts, &packet);
+                    latest_pts_publish();
                     update_max_injected_pts(latestPts);
                 }
                 else
@@ -3879,6 +4087,7 @@ static void FFMPEGThread(Context_t *context)
                     seekVideoKeyPts = INVALID_PTS_VALUE;
 #endif
                     flv2mpeg4_write_packet(context, &flv2mpeg4_context, videoTrack, cAVIdx, &currentVideoPts, &latestPts, &packet);
+                    latest_pts_publish();
                     update_max_injected_pts(latestPts);
                 }
                 else
@@ -3930,6 +4139,7 @@ static void FFMPEGThread(Context_t *context)
                     if ((currentVideoPts != INVALID_PTS_VALUE) && (currentVideoPts > latestPts))
                     {
                         latestPts = currentVideoPts;
+                        latest_pts_publish();
                         update_max_injected_pts(latestPts);
                     }
 
@@ -4057,14 +4267,10 @@ static void FFMPEGThread(Context_t *context)
                                           avContextTab[cAVIdx]->streams[packet.stream_index]))
             {
                 AVStream *stream = audioTrack->stream;
-                if (packet.size > 0)
-                {
-                    g_audio_bytes += (uint32_t)packet.size;
-                    g_have_audio_bytes = 1;
-                }
                 uint8_t skipPacket = 0;
                 int64_t mapped_pts;
                 int first_packet = currentAudioPts == -1;
+                bitrate_bytes_add(&bitrate_audio_bytes, &bitrate_have_audio, packet.size);
                 currentAudioPts = audioTrack->pts = pts = calcPts(cAVIdx, stream, packet.pts);
                 mapped_pts = pts;
                 dts = calcDts(cAVIdx, stream, packet.dts);
@@ -4077,6 +4283,7 @@ static void FFMPEGThread(Context_t *context)
                 if ((currentAudioPts != INVALID_PTS_VALUE) && (currentAudioPts > latestPts) && (!videoTrack))
                 {
                     latestPts = currentAudioPts;
+                    latest_pts_publish();
                     update_max_injected_pts(latestPts);
                 }
 
@@ -4127,7 +4334,7 @@ static void FFMPEGThread(Context_t *context)
                 if (packet.data && packet.size > 0)
                 {
                     audio_live_packet(audioTrack->Id, audioTrack->stream, packet.data, (size_t)packet.size);
-                    /* a decoded track takes its channels from the frames */
+                    /* a decoded or transcoded track takes its channels from the frames */
                     if (audioTrack->inject_as_pcm != 1 && audioTrack->inject_raw_pcm != 1 && !audioTrack->transcode)
                         audio_live_header_channels(audioTrack->Id, audioTrack->stream, packet.data, (size_t)packet.size);
                 }
@@ -4838,6 +5045,9 @@ static void FFMPEGThread(Context_t *context)
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(56, 34, 100)
     mpeg4p2_context_close(mpeg4p2_context);
 #endif
+#ifdef HAVE_FLV2MPEG4_CONVERTER
+    flv2mpeg4_context_close(&flv2mpeg4_context);
+#endif
 
     {
         unsigned int i;
@@ -4848,7 +5058,11 @@ static void FFMPEGThread(Context_t *context)
     hevcHdrStream = NULL;
     video_live_reset();
 #ifdef HAVE_CLOSED_CAPTIONS
+    /* update_tracks() of main() reads ccEmbedded (cc_add_track) under the
+     * container mutex: cleared under it too */
+    getMutex_wr(__FILE__, __FUNCTION__,__LINE__);
     cc_close();
+    releaseMutex(__FILE__, __FUNCTION__,__LINE__);
 #endif
     if (pcm_audio_export_enabled)
     {
@@ -4857,8 +5071,10 @@ static void FFMPEGThread(Context_t *context)
     }
     context->playback->isPlaying = 0;
     PlaybackDieNow(1);
+    /* before the stop may free the context: ls_thread uses it */
+    ls_join();
     ffmpeg_printf(10, "terminating\n");
-    hasPlayThreadStarted = 0;
+    PlayThreadSetRunning(0);
 }
 
 /* **************************** */
@@ -4894,7 +5110,8 @@ static int32_t interrupt_cb(void *ctx)
             return 1;
         }
     }
-    return p->abortRequested || PlaybackDieNow(0);
+    /* set by the stdin thread with __atomic_store_n (exteplayer.c) */
+    return __atomic_load_n(&p->abortRequested, __ATOMIC_ACQUIRE) || PlaybackDieNow(0);
 }
 
 #ifdef USE_CUSTOM_IO
@@ -5187,6 +5404,70 @@ static int32_t open_stalled(int32_t AVIdx, const char *what)
     av_strerror(AVERROR(ETIMEDOUT), error, 512);
     E2iSendMsg("{\"FF_ERROR\":{\"msg\":\"%s\",\"code\":%i}}\n", error, AVERROR(ETIMEDOUT));
     return cERR_CONTAINER_FFMPEG_OPEN;
+}
+
+/* avformat_open_input() with the retry of a transient http(s) failure (see
+ * open_err_transient()). A failed open has freed the context and taken the
+ * options it used from the dictionary: each new attempt gets a new context
+ * with the interrupt callback and a copy of the options as they were. A
+ * stop during an attempt or the pause ends it at once (AVERROR_EXIT). */
+static int open_input_retrying(Context_t *context, int32_t AVIdx, const char *filename,
+                               AVInputFormat *fmt, AVDictionary **opts)
+{
+    PlaybackHandler_t *p = context->playback;
+    AVDictionary *saved = NULL;
+    /* scheme http: or https: (the inputs the retry is for) */
+    int http = !strncmp(filename, "http", 4) &&
+               (filename[4] == ':' || (filename[4] == 's' && filename[5] == ':'));
+    uint32_t window = p->httpTimeout > OPEN_HTTP_RETRY_WINDOW_MS ? p->httpTimeout : OPEN_HTTP_RETRY_WINDOW_MS;
+    int64_t start = av_gettime_relative();
+    int attempt, err;
+
+    if (http && av_dict_copy(&saved, *opts, 0) < 0)
+    {
+        av_dict_free(&saved);
+        http = 0;
+    }
+    for (attempt = 1; ; attempt++)
+    {
+        err = avformat_open_input(&avContextTab[AVIdx], filename, fmt, opts);
+        if (!err || !http || attempt >= OPEN_HTTP_ATTEMPTS || readStallFired || !open_err_transient(err))
+            break;
+        if ((av_gettime_relative() - start) / 1000 >= (int64_t)window)
+        {
+            ffmpeg_err("open failed %d after %u s, not tried again: %s\n",
+                       err, (unsigned)((av_gettime_relative() - start) / AV_TIME_BASE), filename);
+            break;
+        }
+        ffmpeg_err("open failed %d (attempt %d of %d), trying again: %s\n",
+                   err, attempt, OPEN_HTTP_ATTEMPTS, filename);
+        read_stall_disarm();
+        if (!open_retry_pause(p, OPEN_HTTP_RETRY_PAUSE_MS * attempt))
+        {
+            err = AVERROR_EXIT;
+            break;
+        }
+        avContextTab[AVIdx] = avformat_alloc_context();
+        if (!avContextTab[AVIdx])
+        {
+            err = AVERROR(ENOMEM);
+            break;
+        }
+        avContextTab[AVIdx]->interrupt_callback.callback = interrupt_cb;
+        avContextTab[AVIdx]->interrupt_callback.opaque = p;
+        av_dict_free(opts);
+        if (av_dict_copy(opts, saved, 0) < 0)
+        {
+            avformat_free_context(avContextTab[AVIdx]);
+            avContextTab[AVIdx] = NULL;
+            err = AVERROR(ENOMEM);
+            break;
+        }
+        drm_key_prepare(avContextTab[AVIdx], opts);
+        read_stall_arm(readStallLimitMs[AVIdx], NULL);
+    }
+    av_dict_free(&saved);
+    return err;
 }
 
 int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uint64_t fileSize, char *moovAtomFile, uint64_t moovAtomOffset, int32_t AVIdx)
@@ -5596,7 +5877,7 @@ int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uin
      * and the demuxers read more than once. The whole call is bounded:
      * while it runs the context can be freed under the callback. */
     read_stall_arm(readStallLimitMs[AVIdx], NULL);
-    if ((err = avformat_open_input(&avContextTab[AVIdx], filename, fmt, pavio_opts)) != 0)
+    if ((err = open_input_retrying(context, AVIdx, filename, fmt, pavio_opts)) != 0)
     {
         if (rtmp_proto_impl == 0 && //err == AVERROR_UNKNOWN &&
             rtmpProtoImplType == RTMP_NATIVE &&
@@ -5612,6 +5893,7 @@ int32_t container_ffmpeg_init_av_context(Context_t *context, char *filename, uin
             char error[512];
 
             read_stall_disarm();
+            open_log_interrupted(context->playback, err);
             if (readStallFired)
             {
                 ffmpeg_err("open not finished after %u s, ended (%d)\n", readStallLimitMs[AVIdx] / 1000, err);
@@ -6070,7 +6352,7 @@ int32_t container_ffmpeg_init(Context_t *context, PlayFiles_t *playFilesNames)
         av_log_set_callback( ffmpeg_silen_callback );
     }
 
-    context->playback->abortRequested = 0;
+    __atomic_store_n(&context->playback->abortRequested, 0, __ATOMIC_RELEASE);
     int32_t res = container_ffmpeg_init_av_context(context, playFilesNames->szFirstFile, playFilesNames->iFirstFileSize, \
                                                    playFilesNames->szFirstMoovAtomFile, playFilesNames->iFirstMoovAtomOffset, 0);
 
@@ -6092,6 +6374,7 @@ int32_t container_ffmpeg_init(Context_t *context, PlayFiles_t *playFilesNames)
 
     terminating = 0;
     latestPts = 0;
+    latest_pts_publish();
     isContainerRunning = 1;
     /* with a separate audio input (-x) the first one is the video */
     chapters_take(avContextTab[0]);
@@ -6114,7 +6397,11 @@ static int32_t update_tracks(Context_t *context, char *filename, int32_t initial
 
 int32_t container_ffmpeg_update_tracks(Context_t *context, char *filename, int32_t initial)
 {
-    return update_tracks(context, filename, initial, initial);
+    int32_t ret = update_tracks(context, filename, initial, initial);
+    if (initial)
+        lateAudioUpdate = !ret && avContextTab[0] && is_hls_input(avContextTab[0]) &&
+                          !context->playback->isAudio ? update_tracks : NULL;
+    return ret;
 }
 
 static int32_t update_tracks(Context_t *context, char *filename, int32_t initial, int32_t wait)
@@ -6889,18 +7176,18 @@ static int32_t container_ffmpeg_play(Context_t *context)
         ffmpeg_printf(10, "is NOT Playing\n");
     }
 
-    if (hasPlayThreadStarted == 0)
+    if (PlayThreadRunning() == 0)
     {
         pthread_attr_init(&attr);
         pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 
         /* before the thread exists: it clears the flag when it ends */
-        hasPlayThreadStarted = 1;
+        PlayThreadSetRunning(1);
         if((error = pthread_create(&PlayThread, &attr, (void *)&FFMPEGThread, context)) != 0)
         {
             ffmpeg_printf(10, "Error creating thread, error:%d:%s\n", error,strerror(error));
 
-            hasPlayThreadStarted = 0;
+            PlayThreadSetRunning(0);
             ret = cERR_CONTAINER_FFMPEG_ERR;
         }
         else
@@ -6936,8 +7223,13 @@ static int32_t container_ffmpeg_stop(Context_t *context)
         context->playback->isPlaying = 0;
     }
 
-    while ( (hasPlayThreadStarted != 0) && (--wait_time) > 0 )
+    while (PlayThreadRunning() != 0)
     {
+        --wait_time;
+        if (wait_time <= 0)
+        {
+            break;
+        }
         ffmpeg_printf(10, "Waiting for ffmpeg thread to terminate itself, will try another %d times\n", wait_time);
         usleep(5000);
     }
@@ -6953,7 +7245,7 @@ static int32_t container_ffmpeg_stop(Context_t *context)
         return ret;
     }
 
-    hasPlayThreadStarted = 0;
+    PlayThreadSetRunning(0);
     terminating = 1;
 
     getMutex_wr(__FILE__, __FUNCTION__,__LINE__);
@@ -7152,7 +7444,7 @@ static int32_t container_ffmpeg_seek_us(Context_t *context, int64_t offset_us, u
         !(avContextTab[0]->pb->seekable & AVIO_SEEKABLE_NORMAL) &&
         !is_hls_input(avContextTab[0]) && !context->playback->isDash)
     {
-        read_us = av_rescale(latestPts, AV_TIME_BASE, 90000);
+        read_us = av_rescale(latest_pts_read(), AV_TIME_BASE, 90000);
     }
     releaseMutex(__FILE__, __FUNCTION__,__LINE__);
     if (!absolute)
@@ -7647,12 +7939,12 @@ static int32_t Command(void  *_context, ContainerCmd_t command, void *argument)
     }
     case CONTAINER_STATUS:
     {
-        *((int32_t*)argument) = hasPlayThreadStarted;
+        *((int32_t*)argument) = PlayThreadRunning();
         break;
     }
     case CONTAINER_LAST_PTS:
     {
-        *((int64_t*)argument) = latestPts;
+        *((int64_t*)argument) = latest_pts_read();
         break;
     }
     case CONTAINER_SET_BUFFER_SIZE:

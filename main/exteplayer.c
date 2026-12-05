@@ -64,8 +64,8 @@ extern int32_t ffmpeg_drm_key_audio_switch(void);
 extern int32_t ffmpeg_drm_key_stop(void);
 extern int  container_ffmpeg_audio_info_gen(void);
 extern int  container_ffmpeg_subtitle_info_gen(void);
-extern int32_t container_ffmpeg_chapters(void (*fn)(void *opaque, int32_t id, const ContainerChapter_t *chapter), void *opaque);
 extern void container_ffmpeg_get_bitrate_bytes(int64_t *video, int64_t *audio);
+extern int32_t container_ffmpeg_chapters(void (*fn)(void *opaque, int32_t id, const ContainerChapter_t *chapter), void *opaque);
 extern int  container_ffmpeg_audio_live_info(int32_t track_id, int *channels, const char **description,
                                               AudioStreamInfo_t *info);
 extern int  container_ffmpeg_video_live_info(int32_t track_id, VideoStreamInfo_t *info);
@@ -190,7 +190,11 @@ void E2iSendMsg(const char *format, ...)
 
 static void SendExternalVideo(const char *msg)
 {
-    static int fd = -1;
+    /* the socket, made at the first message; main() and the play thread
+     * both send, so it is taken with a compare and swap: the thread that
+     * comes second closes its own socket and uses the first one */
+    static int sock = -1;
+    int fd;
     struct sockaddr_un addr;
 
     memset(&addr, 0, sizeof(addr));
@@ -200,14 +204,24 @@ static void SendExternalVideo(const char *msg)
     {
         return;
     }
+    fd = __atomic_load_n(&sock, __ATOMIC_ACQUIRE);
     if (fd < 0)
     {
-        fd = socket(AF_UNIX, SOCK_DGRAM, 0);
-        if (fd < 0)
+        int created = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (created < 0)
         {
             return;
         }
-        fcntl(fd, F_SETFD, FD_CLOEXEC);
+        fcntl(created, F_SETFD, FD_CLOEXEC);
+        fd = -1;
+        if (__atomic_compare_exchange_n(&sock, &fd, created, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        {
+            fd = created;
+        }
+        else
+        {
+            close(created);
+        }
     }
     /* without enigma2 listening it goes nowhere */
     (void)sendto(fd, msg, strlen(msg), MSG_DONTWAIT, (struct sockaddr *)&addr, sizeof(addr));
@@ -501,7 +515,8 @@ static void *StopSignalThreadFun(void *arg)
         }
         if (!g_stopSignal)
         {
-            g_stopSignal = sig;
+            /* main() reads it in ReadCommand() */
+            __atomic_store_n(&g_stopSignal, sig, __ATOMIC_RELEASE);
             TerminateWakeUp();
         }
     }
@@ -969,13 +984,31 @@ static int kbhit(int ms)
     return kbhit_fd(ms, -1);
 }
 
+/* "BR" and nothing else on the line (a line end may follow): 'B' is no other
+ * command, b<speed> (fast backward) is lower case. */
+static int IsByteCounterCommand(const char *cmd)
+{
+    return 'B' == cmd[0] && 'R' == cmd[1] &&
+           ('\0' == cmd[2] || '\n' == cmd[2] || '\r' == cmd[2]);
+}
+
+/* The answer to "BR": the compressed bytes of the selected video and audio
+ * track so far, 32 bit and wrapping, -1 for no such track. The format is the
+ * one of OpenBH, which ServiceApp reads. */
+static void SendByteCounters(void)
+{
+    int64_t vbytes = -1, abytes = -1;
+
+    container_ffmpeg_get_bitrate_bytes(&vbytes, &abytes);
+    E2iSendMsg("{\"BR\":{\"v\":%"PRId64",\"a\":%"PRId64"}}\n", vbytes, abytes);
+}
+
 extern int LinuxDvbEac3RestartState(void);
 
-/* What an audio track switch does, without a change of track: the 0 s seek
- * of the container where it does one for a switch, then the restart of the
- * audio decoder. Done once after a DD+ passthrough start on Vu+ Ultimo 4K /
- * Duo 4K SE, which stays silent without it. isSeeking keeps the demuxer
- * thread out of the output meanwhile, as it does for a switch. */
+/* The restart of the audio decoder that an audio track switch does, without
+ * a change of track, then a 0 s seek that feeds the audio again. Done once
+ * after every DD+ passthrough start on Vu+ Ultimo 4K / Duo 4K SE, which
+ * stays silent without it. */
 static void Eac3PassthroughRestart(void)
 {
     /* OpenBH: the restart of the OpenBH version that works on the Vu+
@@ -997,7 +1030,8 @@ static char *ReadCommand(char *buff, int size)
     struct stat st;
     FILE *in = g_cmdFile ? g_cmdFile : stdin;
 
-    if (g_stopSignal)
+    /* set by the stop signal thread */
+    if (__atomic_load_n(&g_stopSignal, __ATOMIC_ACQUIRE))
     {
         strcpy(buff, "q\n");
         return buff;
@@ -1049,7 +1083,8 @@ static void SetNice(int prio)
 
 /* The audio manager has the values of the codec parameters, read when the
  * tracks were listed. The track that plays can be more exact: channel count
- * of the decoded frames, Atmos found in the packets, the stream values of
+ * of the decoded frames or of the passthrough frame headers, Atmos found in
+ * the packets, the stream values of
  * codec parameters that changed after the list. */
 static void AudioLiveInfo(TrackDescription_t *track)
 {
@@ -1242,7 +1277,7 @@ static int HandleTracks(Manager_t *ptrManager, const PlaybackCmd_t playbackSwitc
                 {
                     strbuffer_free( ptrManager->tracks_cache );
                     ptrManager->tracks_cache = NULL;
-                    if (audioTracksListed)
+                    if (audioTracksListed && audioTracks && audioTracks[0].Id >= 0)
                     {
                         ptrManager->tracks_cache = strbuffer_init( 1024 );
                         FormatTracks(ptrManager->tracks_cache, argvBuff, audioTracks);
@@ -1953,6 +1988,7 @@ int main(int argc, char* argv[])
     /* cover: the option --cover <path> is known (embedded cover to path, "cover" message) */
     /* c_l: the chapters (c_l at the open, stdin command cl) */
     /* seekms: gf/gc take seconds with a fraction (gf123.456), ga<seconds> lands at or after */
+    /* br: the stdin command BR (byte counters of the selected video and audio track) */
     E2iSendMsg("{\"EPLAYER3_EXTENDED\":{\"version\":%d"
                ",\"start\":1"
                ",\"xcode\":%d"
@@ -1968,6 +2004,7 @@ int main(int argc, char* argv[])
                ",\"cover\":1"
                ",\"c_l\":1"
                ",\"seekms\":1"
+               ",\"br\":1"
                "}}\n", EXTEPLAYER3_VERSION,
                audio_transcode_caps(),
                hls_segment_caps(), ffmpeg_drm_key_caps());
@@ -2207,6 +2244,16 @@ int main(int argc, char* argv[])
 					}
 					exit(11);
 				}
+
+				case 'B':
+				{
+					/* BR during the open: no track yet, -1 and -1 */
+					if (IsByteCounterCommand(argvBuff))
+					{
+						SendByteCounters();
+					}
+				}
+				break;
 
 				case 'd':
 				{
@@ -2606,19 +2653,6 @@ int main(int argc, char* argv[])
                 
                 break;
             }
-            case 'B':
-            {
-                /* "BR": compressed bytes of the selected video / audio track
-                 * so far (wrapping at 2^32, -1 = no such track), for a live
-                 * bitrate in the client */
-                if ('R' == argvBuff[1])
-                {
-                    int64_t vbytes = -1, abytes = -1;
-                    container_ffmpeg_get_bitrate_bytes(&vbytes, &abytes);
-                    E2iSendMsg("{\"BR\":{\"v\":%"PRId64",\"a\":%"PRId64"}}\n", vbytes, abytes);
-                }
-                break;
-            }
             case 'n':
             {
                 if( '1' == argvBuff[1] || '0' == argvBuff[1] )
@@ -2629,6 +2663,15 @@ int main(int argc, char* argv[])
                         ptrP->isLoopMode = '1' == argvBuff[1] ? 1 : 0;
                         E2iSendMsg("{\"N\":{ \"isLoop\":%s }}\n", DUMP_BOOL(ptrP->isLoopMode));
                     }
+                }
+                break;
+            }
+            case 'B':
+            {
+                /* BR: compressed bytes of the selected video and audio track */
+                if (IsByteCounterCommand(argvBuff))
+                {
+                    SendByteCounters();
                 }
                 break;
             }
@@ -2667,11 +2710,12 @@ int main(int argc, char* argv[])
     {
         pthread_join(termThread, NULL);
     }
-    
-    pthread_mutex_destroy(&playbackStartMtx);
-    
-    close(g_pfd[0]);
-    close(g_pfd[1]);
-    
+
+    /* No pthread_mutex_destroy(&playbackStartMtx) and no close of g_pfd
+     * here: the stdin thread, which is not joined, may still lock the mutex
+     * for a line that comes in now, and the stop signal thread may still
+     * write its wake-up to the pipe; a destroyed mutex or a closed (or
+     * reused) descriptor would be undefined. exit() ends the process and
+     * closes the descriptors after the exit handlers. */
     exit(0);
 }

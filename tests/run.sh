@@ -111,6 +111,18 @@ $cc -g -fsanitize=undefined -ffunction-sections -fdata-sections \
     "$FFMPEG_BUILD/libavutil/libavutil.a" -lm ${FFMPEG_EXTRA_LIBS:-} -o "$tmp/net_stall"
 timeout 20 "$tmp/net_stall"
 rm -f "$tmp/net_stall"
+# The retry of a transient http(s) open failure, with avformat_open_input()
+# taken over by the test, and the language codes of the same language.
+$cc -g -fsanitize=undefined -ffunction-sections -fdata-sections \
+    -Wno-deprecated-declarations -Iinclude -Iexternal \
+    -Dff_mpeg4audio_channels=exteplayer3_mpeg4audio_channels external/ffmpeg/src/mpeg4audio.c \
+    -I"$FFMPEG_BUILD" -I"$FFMPEG_SOURCE" \
+    tests/open_retry_test.c tools/*.c output/writer/common/misc.c \
+    -Wl,--gc-sections -pthread "$FFMPEG_BUILD/libavformat/libavformat.a" \
+    "$FFMPEG_BUILD/libavcodec/libavcodec.a" "$FFMPEG_BUILD/libswresample/libswresample.a" \
+    "$FFMPEG_BUILD/libavutil/libavutil.a" -lm ${FFMPEG_EXTRA_LIBS:-} -o "$tmp/open_retry"
+timeout 30 "$tmp/open_retry"
+rm -f "$tmp/open_retry"
 # The seek of the read-ahead buffer through its filler thread, to a position
 # beyond 2 GiB and with an error of the input.
 $cc -g -fsanitize=undefined -ffunction-sections -fdata-sections \
@@ -170,7 +182,7 @@ $cc -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffunction-s
     -lm ${FFMPEG_EXTRA_LIBS:-} -o "$tmp/flv2mpeg4"
 ASAN_OPTIONS=detect_leaks=0 timeout 20 "$tmp/flv2mpeg4"
 export ASAN_OPTIONS=detect_leaks=0
-# The DD+ restart after the first passthrough start, with the model and the
+# The DD+ restart after every passthrough start, with the model and the
 # mode from stubbed /proc files and a clock moved by the test.
 $cc -g -fsanitize=undefined -ffunction-sections -fdata-sections \
     -Wno-deprecated-declarations -Iinclude -Iexternal -I"$FFMPEG_BUILD" -I"$FFMPEG_SOURCE" \

@@ -1,5 +1,9 @@
 AC_PREREQ([2.69])
-AC_INIT([exteplayer3], [188], [oe-alliance])
+dnl the version is EXTEPLAYER3_VERSION of include/version.h (the version of
+dnl the EPLAYER3_EXTENDED start message), read when autoconf runs
+AC_INIT([exteplayer3],
+        m4_esyscmd_s([sed -n 's/^#define EXTEPLAYER3_VERSION \([0-9][0-9]*\).*/\1/p' include/version.h]),
+        [oe-alliance])
 AC_CONFIG_AUX_DIR([build-aux])
 AC_CONFIG_MACRO_DIR([m4])
 
@@ -11,29 +15,11 @@ AM_PROG_CC_C_O
 AC_LANG([C])
 
 # ---------------------------------------------------------------------------
-# Mandatory deps via pkg-config
+# Dependencies: the player uses only FFmpeg and the C library. FFmpeg's own
+# dependencies (OpenSSL, libxml2, librtmp, libbluray, zlib ...) come with its
+# shared libraries.
 # ---------------------------------------------------------------------------
 PKG_CHECK_MODULES([FFMPEG], [libavformat libavcodec libavutil libswresample libswscale])
-PKG_CHECK_MODULES([XML2],   [libxml-2.0])
-PKG_CHECK_MODULES([SSL],    [libssl libcrypto])
-PKG_CHECK_MODULES([BLURAY], [libbluray])
-
-# Optional pc files — fall back to AC_CHECK_LIB so older sysroots without
-# .pc files still work. librtmp ships a .pc on most distros, libudfread does too.
-PKG_CHECK_MODULES([RTMP], [librtmp], [],
-    [AC_CHECK_LIB([rtmp], [RTMP_Alloc], [RTMP_LIBS="-lrtmp"],
-        [AC_MSG_ERROR([librtmp not found])])])
-PKG_CHECK_MODULES([UDFREAD], [libudfread], [],
-    [AC_CHECK_LIB([udfread], [udfread_init], [UDFREAD_LIBS="-ludfread"],
-        [AC_MSG_ERROR([libudfread not found])])])
-
-# zlib / bzip2 / lzma have no canonical .pc on every sysroot — probe symbols.
-AC_CHECK_LIB([z],  [deflate],     [ZLIB_LIBS="-lz"],   [AC_MSG_ERROR([zlib not found])])
-AC_CHECK_LIB([bz2],[BZ2_bzCompress], [BZ2_LIBS="-lbz2"], [AC_MSG_ERROR([libbz2 not found])])
-AC_CHECK_LIB([lzma],[lzma_code],  [LZMA_LIBS="-llzma"], [AC_MSG_ERROR([liblzma not found])])
-AC_SUBST([ZLIB_LIBS])
-AC_SUBST([BZ2_LIBS])
-AC_SUBST([LZMA_LIBS])
 
 # Common system libs
 AC_CHECK_LIB([pthread], [pthread_create], [PTHREAD_LIBS="-lpthread"], [PTHREAD_LIBS=""])
@@ -45,8 +31,8 @@ AC_SUBST([DL_LIBS])
 
 # ---------------------------------------------------------------------------
 # Optional: DreamNextGen build (AMlogic dreamone/dreamtwo)
-#   - amstream_vbuf video output module (output/dream_video.c), the audio
-#     goes through the kernel's dreamaudio device (no ALSA)
+#   - video through VIDEO_SET_FRAME of video0 (output/dream_video.c)
+#   - audio through the dreamaudio device (output/linuxdvb_mipsel.c)
 # ---------------------------------------------------------------------------
 AC_ARG_ENABLE([dreamnextgen],
     [AS_HELP_STRING([--enable-dreamnextgen],
@@ -75,7 +61,7 @@ AC_DEFINE([_FILE_OFFSET_BITS],   [64], [Largefile])
 AC_DEFINE([_LARGEFILE64_SOURCE], [1],  [Largefile64])
 AC_DEFINE([_LARGEFILE_SOURCE],   [1],  [Largefile])
 AC_DEFINE([AUDIO_GET_PTS], [_IOR('o', 19, __u64)],
-          [linux/dvb/audio.h has AUDIO_GET_PTS up to Linux 4.17 only, the same value as there])
+          [linux/dvb/audio.h has AUDIO_GET_PTS up to Linux 4.17 only])
 
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_FILES([Makefile])
